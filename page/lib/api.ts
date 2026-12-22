@@ -46,8 +46,12 @@ export interface Reaction {
 
 export interface Attachment {
   id: string;
-  /** Relative to this chat's folder (`files/...`), on the device that sent it. */
-  file: string;
+  /** Relative to this chat's folder (`files/...`), or null when it is not on this device. */
+  file: string | null;
+  /** `remote`: on Sync, downloaded when asked. `waiting`: no device has uploaded it yet. */
+  state: "here" | "remote" | "downloading" | "waiting" | "lost";
+  /** Why the last download failed. */
+  code: string | null;
   name: string;
   mime: string;
   size: number;
@@ -55,6 +59,15 @@ export interface Attachment {
   height: number | null;
   /** A small JPEG as a data: address, for images. */
   preview: string | null;
+}
+
+/** A running upload or download, as `syncFiles` reports it. */
+export interface Transfer {
+  attachmentId: string;
+  kind: "upload" | "download";
+  state: "queued" | "uploading" | "downloading";
+  bytesDone: number;
+  bytesTotal: number;
 }
 
 /** A file that is in this chat's folder and not sent yet. */
@@ -104,7 +117,12 @@ const MESSAGES: Record<string, string> = {
   chat_message_empty: "Type a message first.",
   chat_file_too_large: "A pasted or uploaded file can be up to 8 MB. Use the paper clip for a larger one.",
   chat_file_empty: "The file is empty.",
-  chat_file_not_here: "This file is on the device that sent it.",
+  chat_file_not_here: "This file is on another device. Download it first.",
+  chat_file_not_uploaded: "No device that has this file has uploaded it yet.",
+  attachments_not_synced: "Turn on Sync for this chat to download files from your other devices.",
+  attachments_not_found: "This file is no longer on Sync.",
+  attachments_corrupt: "The file arrived damaged. Download it again.",
+  attachments_unavailable: "Sync could not be reached. Try again.",
   chat_too_many_files: "A message can carry up to 10 files.",
   chat_folder_missing: "This chat has no folder on this device yet.",
   chat_channel_archived: "This channel is archived.",
@@ -143,6 +161,9 @@ export function api(ctx: ChatCtx) {
     uploadFile: (name: string, data: string) => call<{ file: string; name: string; size: number }>("uploadFile", { name, data }),
     fileInfo: (file: string) => call<{ file: string; size: number }>("fileInfo", { file }),
     discardFile: (file: string) => call<{ ok: boolean }>("discardFile", { file }),
+    downloadAttachment: (attachmentId: string) => call<{ state: string }>("downloadAttachment", { attachmentId }),
+    cancelDownload: (attachmentId: string) => call<{ ok: boolean }>("cancelDownload", { attachmentId }),
+    syncFiles: () => call<{ synced: boolean; active: Transfer[] }>("syncFiles"),
     attachmentPath: (attachmentId: string) => call<{ path: string; name: string }>("attachmentPath", { attachmentId }),
     editMessage: (messageId: string, body: string) => call<Message>("editMessage", { messageId, body }),
     deleteMessage: (messageId: string) => call<{ ok: boolean }>("deleteMessage", { messageId }),

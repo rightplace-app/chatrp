@@ -15,12 +15,14 @@ export interface ThreadPanelProps {
   onClose: () => void;
   onOpenLink: (url: string) => void;
   onOpenFile: OpenFile;
+  /** A reply with files was sent: its upload can start. */
+  onFilesSent: () => void;
   onReact: (message: Message, emoji: string) => void;
   onEdit: (message: Message, body: string) => Promise<void>;
   onDelete: (message: Message) => void;
 }
 
-export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink, onOpenFile, onReact, onEdit, onDelete }: ThreadPanelProps) {
+export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink, onOpenFile, onFilesSent, onReact, onEdit, onDelete }: ThreadPanelProps) {
   const read = useMemo(() => () => api.listThread(rootId), [api, rootId]);
   const { data, error, loading, reload } = useLive(ctx, read);
   const list = useRef<HTMLDivElement>(null);
@@ -76,6 +78,7 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink
         onSend={async (body: string, files: StagedFile[]) => {
           if (!data) return;
           await api.postMessage(data.root.channelId, body, files, rootId);
+          if (files.length) onFilesSent();
           await reload();
         }}
       />

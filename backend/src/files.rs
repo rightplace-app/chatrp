@@ -1,11 +1,8 @@
 //! Files attached to messages.
 //!
-//! The original is a file in this chat's own folder (`files/`) on the device
-//! that attached it. The synced database holds what every device shows: name,
-//! type, size and, for an image, a small preview. When the SDK has files that
-//! download on demand (rightplace-project
-//! docs/proposals/2026-12-17-applet-data-and-files-sdk-design.md, Part C), only
-//! where the original lives changes.
+//! The original is a file in this chat's own folder (`files/`) on the devices
+//! that have it. The synced database holds what every device shows: name,
+//! type, size and, for an image, a small preview. `transfers` moves originals.
 
 use super::*;
 
@@ -110,7 +107,7 @@ pub fn discard_file(ctx: &Ctx, params: Value) -> R {
     let resource = open(ctx, &o)?;
     let rel = req_str(&o, "file")?;
     let path = resolve(ctx, &resource, checked(&rel)?)?;
-    if !query(ctx, "SELECT id FROM attachments WHERE file = ? LIMIT 1", json!([rel]))?.is_empty() {
+    if !transfers::device(ctx, "SELECT attachment_id FROM originals WHERE file = ? LIMIT 1", json!([rel]))?.is_empty() {
         return Err(fail("chat_file_in_use"));
     }
     if ctx.op("project.exists", json!({ "path": path })).map_err(op_err)? == json!(true) {
@@ -124,17 +121,21 @@ pub fn attachment_path(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let resource = open(ctx, &o)?;
     let id = req_str(&o, "attachmentId")?;
-    let rows = query(ctx, "SELECT file, name FROM attachments WHERE id = ?", json!([id]))?;
-    let row = rows.first().ok_or_else(|| fail("chat_attachment_not_found"))?;
-    let path = resolve(ctx, &resource, checked(row["file"].as_str().unwrap_or_default())?)?;
+    let row = query(ctx, "SELECT name FROM attachments WHERE id = ? AND removed_at IS NULL", json!([id]))?.pop();
+    let row = row.ok_or_else(|| fail("chat_attachment_not_found"))?;
+    let here = transfers::originals(ctx)?;
+    let file = here.get(&id).and_then(Value::as_str).ok_or_else(|| fail("chat_file_not_here"))?;
+    let path = resolve(ctx, &resource, checked(file)?)?;
     size_of(ctx, &path)?;
     Ok(json!({ "path": path, "name": row["name"] }))
 }
 
-/// The rows for the files a message is posted with, checked before anything is written.
-pub fn rows_for(ctx: &Ctx, resource: &Value, o: &Obj, message_id: &str, at: i64) -> Result<Vec<Value>, MethodError> {
+/// The files a message is posted with, checked before anything is written: the
+/// synced rows, and `(attachment id, file)` of the originals on this device.
+#[allow(clippy::type_complexity)]
+pub fn rows_for(ctx: &Ctx, resource: &Value, o: &Obj, message_id: &str, at: i64) -> Result<(Vec<Value>, Vec<(String, String)>), MethodError> {
     let list = match o.get("attachments") {
-        None | Some(Value::Null) => return Ok(Vec::new()),
+        None | Some(Value::Null) => return Ok((Vec::new(), Vec::new())),
         Some(Value::Array(list)) => list,
         Some(_) => return Err(invalid()),
     };
@@ -142,6 +143,7 @@ pub fn rows_for(ctx: &Ctx, resource: &Value, o: &Obj, message_id: &str, at: i64)
         return Err(fail("chat_too_many_files"));
     }
     let mut out = Vec::new();
+    let mut originals = Vec::new();
     for (position, item) in list.iter().enumerate() {
         let item = item.as_object().ok_or_else(invalid)?;
         let rel = req_str(item, "file")?;
@@ -153,43 +155,82 @@ pub fn rows_for(ctx: &Ctx, resource: &Value, o: &Obj, message_id: &str, at: i64)
         if preview.as_ref().is_some_and(|p| p.len() > MAX_PREVIEW_BYTES || !p.starts_with("data:image/jpeg;base64,")) {
             return Err(fail("chat_preview_invalid"));
         }
+        let id = rp_applet_guest::uuid_v4();
+        // The synced `file` stays empty: it is another device's path at best.
         out.push(stmt(
             "INSERT INTO attachments (id, message_id, position, file, name, mime, size, width, height, preview, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            json!([rp_applet_guest::uuid_v4(), message_id, position, rel, if name.is_empty() { "file".to_owned() } else { name }, mime, size,
+            json!([id, message_id, position, "", if name.is_empty() { "file".to_owned() } else { name }, mime, size,
                    opt_i64(item, "width")?, opt_i64(item, "height")?, preview, at]),
         ));
+        originals.push((id, rel));
     }
-    Ok(out)
+    Ok((out, originals))
 }
 
 /// Attachments of the messages in `ids_json`, by message id.
 pub fn by_message(ctx: &Ctx, ids_json: &str) -> Result<std::collections::BTreeMap<String, Vec<Value>>, MethodError> {
     let mut out: std::collections::BTreeMap<String, Vec<Value>> = Default::default();
     let mut previews = 0;
+    let here = transfers::originals(ctx)?;
+    let downloads = transfers::downloading(ctx)?;
     for row in query(
         ctx,
-        "SELECT * FROM attachments WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, message_id, position",
+        "SELECT * FROM attachments WHERE removed_at IS NULL AND message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, message_id, position",
         json!([ids_json]),
     )? {
         previews += row["preview"].as_str().map_or(0, str::len);
         let preview = if previews <= MAX_PREVIEWS_BYTES { row["preview"].clone() } else { Value::Null };
+        // Never the reference: it holds the file's key.
+        let id = row["id"].as_str().unwrap_or_default();
+        let file = here.get(id).cloned().unwrap_or(Value::Null);
+        let wanted = downloads.get(id);
+        let code = wanted.cloned().unwrap_or(Value::Null);
+        let state = transfers::state_of(&row, !file.is_null(), wanted.is_some() && code.is_null());
         out.entry(row["message_id"].as_str().unwrap_or_default().to_owned()).or_default().push(json!({
-            "id": row["id"], "file": row["file"], "name": row["name"], "mime": row["mime"], "size": row["size"],
+            "id": row["id"], "file": file, "state": state, "code": code, "name": row["name"], "mime": row["mime"], "size": row["size"],
             "width": row["width"], "height": row["height"], "preview": preview,
         }));
     }
     Ok(out)
 }
 
-/// Where the originals of a message are on this device.
-pub fn originals(ctx: &Ctx, resource: &Value, message_id: &str) -> Result<Vec<String>, MethodError> {
-    let rows = query(ctx, "SELECT file FROM attachments WHERE message_id = ?", json!([message_id]))?;
-    Ok(rows.iter().filter_map(|row| checked(row["file"].as_str().unwrap_or_default()).and_then(|rel| resolve(ctx, resource, rel)).ok()).collect())
+/// Whether a file of this chat's folder is on this device.
+pub fn is_here(ctx: &Ctx, resource: &Value, file: &Value) -> Result<bool, MethodError> {
+    let path = resolve(ctx, resource, checked(file.as_str().unwrap_or_default())?)?;
+    Ok(ctx.op("project.exists", json!({ "path": path })).map_err(op_err)? == json!(true))
 }
 
-/// Deletes files once their message is gone; one that is not here is fine.
-pub fn remove(ctx: &Ctx, paths: Vec<String>) {
-    for path in paths {
+/// Deletes a file of this chat's folder; one that is not here is fine.
+pub fn delete_local(ctx: &Ctx, resource: &Value, file: &Value) {
+    if let Ok(path) = checked(file.as_str().unwrap_or_default()).and_then(|rel| resolve(ctx, resource, rel)) {
         let _ = ctx.op("project.delete", json!({ "path": path }));
     }
+}
+
+pub fn make_folder(ctx: &Ctx, resource: &Value) -> Result<(), MethodError> {
+    ctx.op("project.mkdir", json!({ "path": resolve(ctx, resource, "files")? })).map_err(op_err)?;
+    Ok(())
+}
+
+/// `files/<name>` for a download: the name it was sent with, made safe for
+/// every system, and `name (2).ext` when that is taken.
+pub fn free_name(ctx: &Ctx, resource: &Value, name: &str) -> Result<String, MethodError> {
+    let safe: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let safe = safe.trim_matches([' ', '.']).to_owned();
+    let (stem, ext) = match safe.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && ext.len() <= 16 => (stem.to_owned(), format!(".{ext}")),
+        _ => (if safe.is_empty() { "file".to_owned() } else { safe.clone() }, String::new()),
+    };
+    // File systems count bytes; Korean takes three each.
+    let mut stem = stem;
+    while stem.len() > 180 {
+        stem.pop();
+    }
+    for n in 1..1000 {
+        let file = if n == 1 { format!("files/{stem}{ext}") } else { format!("files/{stem} ({n}){ext}") };
+        if !is_here(ctx, resource, &json!(file))? {
+            return Ok(file);
+        }
+    }
+    Ok(format!("files/{}{ext}", rp_applet_guest::uuid_v4()))
 }

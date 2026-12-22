@@ -52,8 +52,14 @@ const CSS = `
 .comp-chat__images { display: flex; flex-wrap: wrap; gap: 6px; }
 .comp-chat__image { display: flex; align-items: center; justify-content: center; max-width: 100%; padding: 0; overflow: hidden; border: 1px solid ${LINE}; border-radius: 8px; background: color-mix(in oklch, var(--foreground), transparent 96%); color: ${MUTED}; cursor: zoom-in; }
 .comp-chat__image-img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.comp-chat__file { display: flex; align-items: center; gap: 10px; width: 280px; max-width: 100%; padding: 8px 10px; border: 1px solid ${LINE}; border-radius: 8px; background: var(--card); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.comp-chat__file:hover { background: ${HOVER}; }
+.comp-chat__image-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+.comp-chat__transfer { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; color: ${MUTED}; }
+.comp-chat__transfer button { color: var(--foreground); }
+.comp-chat__progress { width: 120px; height: 4px; accent-color: var(--primary); }
+.comp-chat__file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 280px; max-width: 100%; padding: 8px 10px; border: 1px solid ${LINE}; border-radius: 8px; background: var(--card); }
+.comp-chat__file-open { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.comp-chat__file-open:disabled { cursor: default; }
+.comp-chat__file:has(.comp-chat__file-open:not(:disabled)):hover { background: ${HOVER}; }
 .comp-chat__file-icon { display: flex; flex-shrink: 0; color: ${MUTED}; }
 .comp-chat__file-text { display: flex; flex-direction: column; min-width: 0; line-height: 18px; }
 .comp-chat__file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

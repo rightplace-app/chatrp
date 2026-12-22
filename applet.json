@@ -43,7 +43,9 @@
     "fs:project:write",
     "fs:local:read",
     "fs:local:write",
-    "media:read"
+    "media:read",
+    "attachments:read",
+    "attachments:write"
   ],
   "categories": [
     {
@@ -923,7 +925,7 @@
       "category": "files",
       "permission": "resourceDb:read",
       "defaultEnabled": true,
-      "description": "Where an attached file is on this device, relative to the project folder.",
+      "description": "Where an attached file is on this device, relative to the project folder. Refused when it is on another device: use downloadAttachment.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -958,6 +960,124 @@
         "kind:getter",
         "safety:read-only"
       ]
+    },
+    {
+      "name": "@rightplace/chat.downloadAttachment",
+      "category": "files",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Download an attached file that is on another device into this chat's folder.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          },
+          "attachmentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachmentId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.cancelDownload",
+      "category": "files",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Stop downloading an attached file.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          },
+          "attachmentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachmentId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.syncFiles",
+      "category": "files",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Upload files attached here, delete those of deleted messages and report running transfers.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
     }
   ],
   "tools": [
@@ -973,7 +1093,8 @@
     "@rightplace/chat.toggleReaction",
     "@rightplace/chat.search",
     "@rightplace/chat.uploadFile",
-    "@rightplace/chat.attachmentPath"
+    "@rightplace/chat.attachmentPath",
+    "@rightplace/chat.downloadAttachment"
   ],
   "events": {
     "publishes": [],

@@ -34,7 +34,9 @@ const PAGE_DEFAULT: i64 = 50;
 const PAGE_MAX: i64 = 200;
 
 mod files;
+mod transfers;
 use files::{attachment_path, discard_file, file_info, files_folder, upload_file};
+use transfers::{cancel_download, download_attachment, sync_files};
 
 rp_applet_guest::methods! {
     health => health,
@@ -57,6 +59,9 @@ rp_applet_guest::methods! {
     fileInfo => file_info,
     discardFile => discard_file,
     attachmentPath => attachment_path,
+    downloadAttachment => download_attachment,
+    cancelDownload => cancel_download,
+    syncFiles => sync_files,
 }
 
 // ---------------------------------------------------------------------------
@@ -190,8 +195,8 @@ fn open(ctx: &Ctx, o: &Obj) -> Result<Value, MethodError> {
     if resource["resourceType"] != HOME_TYPE {
         return Err(fail("wrong_resource_type"));
     }
-    ctx.op("resourceDb.migrate", json!({ "database": CHAT_DB, "migrations": [{ "id": "001", "sql": SCHEMA }, { "id": "002", "sql": files::FILES_MIGRATION }] })).map_err(op_err)?;
-    ctx.op("resourceDb.migrate", json!({ "database": DEVICE_DB, "migrations": [{ "id": "001", "sql": DEVICE_SCHEMA }] })).map_err(op_err)?;
+    ctx.op("resourceDb.migrate", json!({ "database": CHAT_DB, "migrations": [{ "id": "001", "sql": SCHEMA }, { "id": "002", "sql": files::FILES_MIGRATION }, { "id": "003", "sql": transfers::TRANSFERS_MIGRATION }] })).map_err(op_err)?;
+    ctx.op("resourceDb.migrate", json!({ "database": DEVICE_DB, "migrations": [{ "id": "001", "sql": DEVICE_SCHEMA }, { "id": "002", "sql": transfers::DEVICE_MIGRATION }] })).map_err(op_err)?;
     Ok(resource)
 }
 
@@ -587,7 +592,8 @@ fn post_message(ctx: &Ctx, params: Value) -> R {
     }
     let at = now();
     // The message and its files are one write: never one without the other.
-    let mut writes = files::rows_for(ctx, &resource, &o, &id, at)?;
+    let (mut writes, originals) = files::rows_for(ctx, &resource, &o, &id, at)?;
+    transfers::remember_originals(ctx, &originals, at)?;
     writes.insert(
         0,
         stmt(
@@ -631,20 +637,21 @@ fn edit_message(ctx: &Ctx, params: Value) -> R {
 /// under it stays where it was.
 fn delete_message(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
-    let resource = open(ctx, &o)?;
+    open(ctx, &o)?;
     let id = req_str(&o, "messageId")?;
     let me = me(&o)?;
     own_message(ctx, &me, &id)?;
-    let originals = files::originals(ctx, &resource, &id)?;
     batch(
         ctx,
         vec![
             stmt("UPDATE messages SET body = '', deleted_at = ? WHERE id = ?", json!([now(), id])),
             stmt("DELETE FROM reactions WHERE message_id = ?", json!([id])),
-            stmt("DELETE FROM attachments WHERE message_id = ?", json!([id])),
+            // Marked, not deleted: the database brings a deleted row back when
+            // another device changed it, and the stored file is still to go.
+            stmt("UPDATE attachments SET removed_at = ?, name = '', preview = NULL WHERE message_id = ? AND removed_at IS NULL", json!([now(), id])),
         ],
     )?;
-    files::remove(ctx, originals);
+    // The files here and on the server go in the next `syncFiles`.
     Ok(json!({ "ok": true, "messageId": id }))
 }
 
@@ -708,3 +715,6 @@ fn search(ctx: &Ctx, params: Value) -> R {
     let me = me(&o)?;
     Ok(json!({ "messages": shape_messages(ctx, &me, rows)? }))
 }
+
+#[cfg(test)]
+mod tests;

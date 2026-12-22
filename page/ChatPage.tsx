@@ -16,11 +16,12 @@ import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { api as makeApi, errorText, setOwnName, type Attachment, type Channel, type ChatCtx, type Message } from "./lib/api.js";
 import { absolutePath, isImage } from "./lib/files.js";
 import { tinyPicture } from "./lib/picture.js";
+import { useTransfers } from "./lib/useTransfers.js";
 import { agoLabel, dayKey, dayLabel } from "./lib/format.js";
 import { useLive } from "./lib/useLive.js";
 import { buildChatSidebarModel, filterChat, personLabel, targetOf } from "./lib/chat-host-sidebar.js";
 import { openWebLink } from "./lib/openLink.js";
-import { ImageModal } from "./components/Attachments.js";
+import { FileActionsContext, ImageModal } from "./components/Attachments.js";
 import { OwnProfileContext, type OwnProfile } from "./components/Avatar.js";
 import { ChannelModal } from "./components/ChannelModal.js";
 import { Composer } from "./components/Composer.js";
@@ -196,15 +197,9 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
     },
     [api, toast],
   );
-  const onDelete = useCallback(
-    async (message: Message) => {
-      const ok = await confirm({ title: "Delete message?", description: "The message is removed for everyone in this chat.", confirmLabel: "Delete" });
-      if (!ok) return;
-      api.deleteMessage(message.id).catch((err) => toast({ title: "Could not delete the message", message: errorText(err), severity: "error" }));
-    },
-    [api, confirm, toast],
-  );
 
+  /** The image as it was opened, for one that is in a thread and not in the lists here. */
+  const openedImage = useRef<Attachment | null>(null);
   const person = people.find((p) => p.id === personId) ?? null;
   const openPerson = useCallback((id: string) => {
     setPersonId(id);
@@ -215,12 +210,42 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
 
   const onOpenLink = useCallback((url: string) => void openWebLink(ctx as unknown as AppletCtx, url), [ctx]);
 
-  const [image, setImage] = useState<Attachment | null>(null);
+  // Uploads and downloads of this chat's files. A pass writes rows, and each
+  // write refreshes the messages (`dataChanges`).
+  const { transfers, kick } = useTransfers(ctx, api);
+  const onDelete = useCallback(
+    async (message: Message) => {
+      const ok = await confirm({ title: "Delete message?", description: "The message is removed for everyone in this chat.", confirmLabel: "Delete" });
+      if (!ok) return;
+      api.deleteMessage(message.id).then(kick, (err) => toast({ title: "Could not delete the message", message: errorText(err), severity: "error" }));
+    },
+    [api, confirm, toast, kick],
+  );
+  const fileActions = useMemo(
+    () => ({
+      transfers,
+      download: (attachment: Attachment) => {
+        api.downloadAttachment(attachment.id).then(kick, (err) => toast({ title: `Could not download ${attachment.name}`, message: errorText(err), severity: "error" }));
+      },
+      cancel: (attachment: Attachment) => {
+        api.cancelDownload(attachment.id).then(kick, (err) => toast({ title: "Could not cancel the download", message: errorText(err), severity: "error" }));
+      },
+    }),
+    [transfers, kick, api, toast],
+  );
+
+  const [imageId, setImageId] = useState<string | null>(null);
+  // The row as it is now: a download that ends while the image is open shows.
+  const image = useMemo(() => {
+    if (!imageId) return null;
+    const shown = [...messages, ...(theirs.data?.messages ?? [])].flatMap((m) => m.attachments);
+    return shown.find((a) => a.id === imageId) ?? openedImage.current;
+  }, [imageId, messages, theirs.data]);
   const openOutside = useCallback(
     async (attachment: Attachment) => {
       try {
         await api.attachmentPath(attachment.id); // refuses a file that is not on this device
-        const path = await absolutePath(ctx as unknown as AppletCtx, attachment.file);
+        const path = attachment.file && (await absolutePath(ctx as unknown as AppletCtx, attachment.file));
         const local = (ctx as unknown as AppletCtx).sdk.localFiles;
         if (!local || !path) throw new Error("Files open in the RightPlace app.");
         await local.openPath(path);
@@ -230,7 +255,14 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
     },
     [api, ctx, toast],
   );
-  const onOpenFile = useCallback((a: Attachment) => (isImage(a.mime) && (a.preview || a.width) ? setImage(a) : void openOutside(a)), [openOutside]);
+  const onOpenFile = useCallback(
+    (a: Attachment) => {
+      if (!isImage(a.mime) || !(a.preview || a.width)) return void openOutside(a);
+      openedImage.current = a;
+      setImageId(a.id);
+    },
+    [openOutside],
+  );
 
   const archive = async (channel: Channel) => {
     const ok = await confirm({ title: `Archive #${channel.name}?`, description: "The channel leaves the list. Its messages are kept.", confirmLabel: "Archive" });
@@ -293,6 +325,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
 
   return (
     <OwnProfileContext.Provider value={own}>
+    <FileActionsContext.Provider value={fileActions}>
     <div className="comp-chat">
       {!hostSidebar && (waited || boot.error != null) && (
         <nav className="comp-chat__rail" aria-label="Channels and people">
@@ -468,6 +501,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
               onSend={async (body, files) => {
                 atBottom.current = true;
                 await api.postMessage(current.id, body, files);
+                if (files.length) kick();
                 await latest.reload();
               }}
             />
@@ -484,6 +518,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
           rootId={threadId}
           channelName={current.name}
           onClose={() => setThreadId(null)}
+          onFilesSent={kick}
           onOpenLink={onOpenLink}
           onOpenFile={onOpenFile}
           onReact={onReact}
@@ -508,8 +543,9 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
           openChannel(made.id);
         }}
       />
-      <ImageModal ctx={ctx} image={image} onOpenOutside={(a) => void openOutside(a)} onClose={() => setImage(null)} />
+      <ImageModal ctx={ctx} image={image} onOpenOutside={(a) => void openOutside(a)} onClose={() => setImageId(null)} />
     </div>
+    </FileActionsContext.Provider>
     </OwnProfileContext.Provider>
   );
 }
