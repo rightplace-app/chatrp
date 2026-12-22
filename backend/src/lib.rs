@@ -33,6 +33,9 @@ const MAX_EMOJI_BYTES: usize = 64;
 const PAGE_DEFAULT: i64 = 50;
 const PAGE_MAX: i64 = 200;
 
+mod files;
+use files::{attachment_path, discard_file, file_info, files_folder, upload_file};
+
 rp_applet_guest::methods! {
     health => health,
     getResourceContext => get_resource_context,
@@ -49,6 +52,11 @@ rp_applet_guest::methods! {
     toggleReaction => toggle_reaction,
     markRead => mark_read,
     search => search,
+    filesFolder => files_folder,
+    uploadFile => upload_file,
+    fileInfo => file_info,
+    discardFile => discard_file,
+    attachmentPath => attachment_path,
 }
 
 // ---------------------------------------------------------------------------
@@ -182,7 +190,7 @@ fn open(ctx: &Ctx, o: &Obj) -> Result<Value, MethodError> {
     if resource["resourceType"] != HOME_TYPE {
         return Err(fail("wrong_resource_type"));
     }
-    ctx.op("resourceDb.migrate", json!({ "database": CHAT_DB, "migrations": [{ "id": "001", "sql": SCHEMA }] })).map_err(op_err)?;
+    ctx.op("resourceDb.migrate", json!({ "database": CHAT_DB, "migrations": [{ "id": "001", "sql": SCHEMA }, { "id": "002", "sql": files::FILES_MIGRATION }] })).map_err(op_err)?;
     ctx.op("resourceDb.migrate", json!({ "database": DEVICE_DB, "migrations": [{ "id": "001", "sql": DEVICE_SCHEMA }] })).map_err(op_err)?;
     Ok(resource)
 }
@@ -273,6 +281,33 @@ fn channels(ctx: &Ctx, me: &Me, include_archived: bool) -> Result<Vec<Value>, Me
     Ok(rows.iter().map(channel_json).collect())
 }
 
+/// Everyone who takes part in this chat: the caller first, then whoever
+/// wrote a message, by name. The name is the one on their latest message.
+fn people(ctx: &Ctx, me: &Me) -> Result<Vec<Value>, MethodError> {
+    let rows = query(
+        ctx,
+        "SELECT m.author_id, m.author_name, m.author_kind, MAX(m.created_at) AS last_at, COUNT(*) AS n \
+         FROM messages m WHERE m.deleted_at IS NULL GROUP BY m.author_id ORDER BY m.author_name COLLATE NOCASE, m.author_id",
+        json!([]),
+    )?;
+    let mut own = json!({ "id": me.id, "name": me.name, "kind": me.kind, "isMe": true, "messageCount": 0, "lastMessageAt": null });
+    let mut others = Vec::new();
+    for row in rows {
+        let is_me = row["author_id"] == json!(me.id);
+        let person = json!({
+            "id": row["author_id"], "name": row["author_name"], "kind": row["author_kind"], "isMe": is_me,
+            "messageCount": row["n"], "lastMessageAt": row["last_at"],
+        });
+        if is_me {
+            own = person;
+        } else {
+            others.push(person);
+        }
+    }
+    others.insert(0, own);
+    Ok(others)
+}
+
 fn channel_json(row: &Value) -> Value {
     json!({
         "id": row["id"], "name": row["name"], "topic": row["topic"],
@@ -346,6 +381,7 @@ fn shape_messages(ctx: &Ctx, me: &Me, rows: Vec<Value>) -> Result<Vec<Value>, Me
             "emoji": row["emoji"], "count": row["n"], "mine": row["mine"] == json!(1), "names": names,
         }));
     }
+    let mut attachments = files::by_message(ctx, &ids_json)?;
     Ok(rows
         .iter()
         .map(|row| {
@@ -361,6 +397,7 @@ fn shape_messages(ctx: &Ctx, me: &Me, rows: Vec<Value>) -> Result<Vec<Value>, Me
                 "replyCount": thread.map(|t| t["n"].clone()).unwrap_or(json!(0)),
                 "lastReplyAt": thread.map(|t| t["lastAt"].clone()).unwrap_or(Value::Null),
                 "reactions": reactions.remove(id).unwrap_or_default(),
+                "attachments": attachments.remove(id).unwrap_or_default(),
             })
         })
         .collect())
@@ -398,7 +435,7 @@ fn bootstrap(ctx: &Ctx, params: Value) -> R {
     let resource = open(ctx, &o)?;
     ensure_general(ctx)?;
     let me = me(&o)?;
-    Ok(json!({ "me": me_json(&me), "name": resource["name"], "channels": channels(ctx, &me, false)? }))
+    Ok(json!({ "me": me_json(&me), "name": resource["name"], "channels": channels(ctx, &me, false)?, "people": people(ctx, &me)? }))
 }
 
 fn list_channels(ctx: &Ctx, params: Value) -> R {
@@ -514,9 +551,12 @@ fn list_thread(ctx: &Ctx, params: Value) -> R {
 
 fn post_message(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
-    open(ctx, &o)?;
+    let resource = open(ctx, &o)?;
     let channel_id = req_str(&o, "channelId")?;
-    let body = body_of(&req_str(&o, "body")?)?;
+    let has_files = o.get("attachments").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+    let body = opt_str(&o, "body")?.unwrap_or_default();
+    // Files may be sent without a word.
+    let body = if has_files && body.trim().is_empty() { String::new() } else { body_of(&body)? };
     let channel = channel_row(ctx, &channel_id)?;
     if !channel["archived_at"].is_null() {
         return Err(fail("chat_channel_archived"));
@@ -546,13 +586,16 @@ fn post_message(ctx: &Ctx, params: Value) -> R {
         return one_message(ctx, &me, &id);
     }
     let at = now();
-    batch(
-        ctx,
-        vec![stmt(
+    // The message and its files are one write: never one without the other.
+    let mut writes = files::rows_for(ctx, &resource, &o, &id, at)?;
+    writes.insert(
+        0,
+        stmt(
             "INSERT INTO messages (id, channel_id, parent_id, author_id, author_name, author_kind, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             json!([id, channel_id, parent_id, me.id, me.name, me.kind, body, at]),
-        )],
-    )?;
+        ),
+    );
+    batch(ctx, writes)?;
     // A person who posts has seen the channel up to here.
     if me.kind == "user" {
         set_read(ctx, &channel_id, at)?;
@@ -588,17 +631,20 @@ fn edit_message(ctx: &Ctx, params: Value) -> R {
 /// under it stays where it was.
 fn delete_message(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
-    open(ctx, &o)?;
+    let resource = open(ctx, &o)?;
     let id = req_str(&o, "messageId")?;
     let me = me(&o)?;
     own_message(ctx, &me, &id)?;
+    let originals = files::originals(ctx, &resource, &id)?;
     batch(
         ctx,
         vec![
             stmt("UPDATE messages SET body = '', deleted_at = ? WHERE id = ?", json!([now(), id])),
             stmt("DELETE FROM reactions WHERE message_id = ?", json!([id])),
+            stmt("DELETE FROM attachments WHERE message_id = ?", json!([id])),
         ],
     )?;
+    files::remove(ctx, originals);
     Ok(json!({ "ok": true, "messageId": id }))
 }
 
@@ -644,8 +690,9 @@ fn mark_read(ctx: &Ctx, params: Value) -> R {
 fn search(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     open(ctx, &o)?;
-    let text = req_str(&o, "query")?.trim().to_owned();
-    if text.is_empty() {
+    let text = opt_str(&o, "query")?.unwrap_or_default().trim().to_owned();
+    let author_id = opt_str(&o, "authorId")?;
+    if text.is_empty() && author_id.is_none() {
         return Ok(json!({ "messages": [] }));
     }
     let limit = opt_i64(&o, "limit")?.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
@@ -654,9 +701,9 @@ fn search(ctx: &Ctx, params: Value) -> R {
     let rows = query(
         ctx,
         "SELECT m.* FROM messages m JOIN channels c ON c.id = m.channel_id \
-         WHERE m.deleted_at IS NULL AND m.body LIKE ?1 ESCAPE '\\' AND (?2 IS NULL OR m.channel_id = ?2) \
+         WHERE m.deleted_at IS NULL AND m.body LIKE ?1 ESCAPE '\\' AND (?2 IS NULL OR m.channel_id = ?2) AND (?4 IS NULL OR m.author_id = ?4) \
          ORDER BY m.created_at DESC, m.id DESC LIMIT ?3",
-        json!([pattern, channel_id, limit]),
+        json!([pattern, channel_id, limit, author_id]),
     )?;
     let me = me(&o)?;
     Ok(json!({ "messages": shape_messages(ctx, &me, rows)? }))

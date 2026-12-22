@@ -38,14 +38,13 @@ export function ChannelModal({ open, channel, onClose, onSave }: ChannelModalPro
   };
 
   return (
-    <Modal open={open} onClose={onClose}>
-      <div className="comp-chat__form">
-        <div className="comp-chat__form-title">{channel ? "Channel details" : "Create a channel"}</div>
-        <label className="comp-chat__form-row">
+    <Modal open={open} onClose={onClose} maxWidth={420} aria-label={channel ? "Channel details" : "Create a channel"} className="comp-chat-channel-form overflow-hidden">
+      <Modal.Header>{channel ? "Channel details" : "Create a channel"}</Modal.Header>
+      <Modal.Body>
+        <label className="comp-chat-channel-form__row">
           <span>Name</span>
           <Input
             value={name}
-            autoFocus
             placeholder="e.g. design-review"
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
@@ -53,20 +52,27 @@ export function ChannelModal({ open, channel, onClose, onSave }: ChannelModalPro
             }}
           />
         </label>
-        <label className="comp-chat__form-row">
+        <label className="comp-chat-channel-form__row">
           <span>Topic (optional)</span>
-          <Input value={topic} placeholder="What this channel is for" onChange={(e) => setTopic(e.target.value)} />
+          <Input
+            value={topic}
+            placeholder="What this channel is for"
+            onChange={(e) => setTopic(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) void save();
+            }}
+          />
         </label>
-        {error && <div className="comp-chat__form-error">{error}</div>}
-        <div className="comp-chat__form-buttons">
-          <Button variant="ghost" size="lg" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button size="lg" onClick={() => void save()} disabled={loading || !name.trim()}>
-            {channel ? "Save" : "Create"}
-          </Button>
-        </div>
-      </div>
+        {error && <p className="comp-chat-channel-form__error">{error}</p>}
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="outline" size="lg" className="flex-1" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button size="lg" className="flex-1" onClick={() => void save()} disabled={loading || !name.trim()}>
+          {channel ? "Save" : "Create"}
+        </Button>
+      </Modal.Footer>
     </Modal>
   );
 }

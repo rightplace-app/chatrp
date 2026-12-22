@@ -1,58 +1,79 @@
 // The Chat menu in RightPlace's left sidebar (`ctx.sdk.workspaces.setSidebar`).
-// A pure builder: the page owns the state, RightPlace draws the rows.
+// Pure builders: the page owns the state, RightPlace draws the rows.
 
-import type { SidebarModel } from "@rightplace/applet-sdk/v2";
-import type { Channel, Message } from "./api.js";
+import type { SidebarItem, SidebarModel } from "@rightplace/applet-sdk/v2";
+import type { Channel, Member } from "./api.js";
 
 export interface ChatSidebarInput {
   title: string;
   channels: Channel[];
-  activeId: string | null;
+  people: Member[];
+  activeChannelId: string | null;
+  activePersonId: string | null;
   query: string;
-  /** Messages found for `query`; null shows the channels. */
-  results: Message[] | null;
+  /** My profile picture as a small data: address. */
+  ownPicture?: string | null;
 }
 
-export function buildChatSidebarModel({ title, channels, activeId, query, results }: ChatSidebarInput): SidebarModel {
-  const nameOf = (id: string) => channels.find((c) => c.id === id)?.name ?? "archived";
+/** Row ids carry what they are, so one search list can hold both. */
+export type SidebarTarget = { kind: "channel" | "person"; id: string };
+const channelRow = (id: string) => `channel:${id}`;
+const personRow = (id: string) => `person:${id}`;
+export function targetOf(rowId: string): SidebarTarget | null {
+  const at = rowId.indexOf(":");
+  const kind = rowId.slice(0, at);
+  return kind === "channel" || kind === "person" ? { kind, id: rowId.slice(at + 1) } : null;
+}
+
+export function personLabel(person: Member): string {
+  return person.isMe && person.name !== "You" ? `${person.name} (you)` : person.name;
+}
+
+function matches(name: string, query: string): boolean {
+  return name.toLowerCase().includes(query.trim().replace(/^[#@]/, "").toLowerCase());
+}
+
+/** The channels and people whose name has the text. Messages are not searched here. */
+export function filterChat(channels: Channel[], people: Member[], query: string): { channels: Channel[]; people: Member[] } {
+  if (!query.trim()) return { channels, people };
+  return { channels: channels.filter((c) => matches(c.name, query)), people: people.filter((p) => matches(personLabel(p), query)) };
+}
+
+export function buildChatSidebarModel(input: ChatSidebarInput): SidebarModel {
+  const { title, channels, people, activeChannelId, activePersonId, query, ownPicture } = input;
+  const channelItem = (c: Channel): SidebarItem => ({
+    id: channelRow(c.id),
+    label: c.name,
+    icon: "Hash",
+    ...(c.unread > 0 && c.id !== activeChannelId ? { trailing: c.unread > 99 ? "99+" : String(c.unread) } : {}),
+  });
+  const personItem = (p: Member): SidebarItem => ({ id: personRow(p.id), label: personLabel(p), icon: p.kind === "user" ? "User" : "Bot", ...(p.isMe && ownPicture ? { iconImage: ownPicture } : {}) });
+  const found = filterChat(channels, people, query);
   return {
     title,
     toolbar: {
       search: {
-        placeholder: "Search messages",
+        placeholder: "Search channels, people",
         query,
-        results:
-          results &&
-          results.slice(0, 100).map((m) => ({
-            id: m.id,
-            label: m.body.replace(/\s+/g, " ").slice(0, 160),
-            description: `#${nameOf(m.channelId)} · ${m.author.name}`,
-            icon: "MessageSquare",
-          })),
+        results: query.trim() ? [...found.channels.map(channelItem), ...found.people.map(personItem)] : null,
       },
-      items: [{ type: "button", id: "newChannel", icon: "Plus", label: "Create a channel" }],
     },
     body: [
       {
         type: "section",
         id: "channels",
         label: "Channels",
-        collapsible: true,
-        collapsed: false,
         emptyText: "No channels yet.",
-        content: {
-          type: "list",
-          id: "channel-list",
-          multiSelect: false,
-          selected: activeId ? [activeId] : [],
-          items: channels.map((c) => ({
-            id: c.id,
-            label: c.name,
-            icon: "Hash",
-            ...(c.unread > 0 && c.id !== activeId ? { trailing: c.unread > 99 ? "99+" : String(c.unread) } : {}),
-          })),
-        },
+        actions: [{ type: "button", id: "newChannel", icon: "Plus", label: "Create a channel" }],
+        content: { type: "list", id: "channel-list", multiSelect: false, selected: activeChannelId ? [channelRow(activeChannelId)] : [], items: channels.map(channelItem) },
+      },
+      {
+        type: "section",
+        id: "people",
+        label: "People",
+        emptyText: "Nobody has written yet.",
+        content: { type: "list", id: "people-list", multiSelect: false, selected: activePersonId ? [personRow(activePersonId)] : [], items: people.map(personItem) },
       },
     ],
-  } as SidebarModel;
+  };
 }

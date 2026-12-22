@@ -7,7 +7,7 @@ import type { ChatCtx } from "./api.js";
  * after another device's changes arrived (`resourceSync.onChanged`). The last
  * good result stays visible while a new read runs or fails.
  */
-export function useLive<T>(ctx: ChatCtx, read: (() => Promise<T>) | null): { data: T | undefined; error: unknown; loading: boolean; reload: () => void } {
+export function useLive<T>(ctx: ChatCtx, read: (() => Promise<T>) | null): { data: T | undefined; error: unknown; loading: boolean; reload: () => Promise<void> } {
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
   const [loading, setLoading] = useState(!!read);
@@ -15,11 +15,12 @@ export function useLive<T>(ctx: ChatCtx, read: (() => Promise<T>) | null): { dat
   const readRef = useRef(read);
   readRef.current = read;
 
-  const reload = useCallback(() => {
+  /** Settles once the read has, whatever its outcome. */
+  const reload = useCallback(async (): Promise<void> => {
     const fn = readRef.current;
     if (!fn) return;
     const mine = ++turn.current;
-    fn().then(
+    await fn().then(
       (value) => {
         if (mine !== turn.current) return;
         setData(value);
@@ -40,7 +41,7 @@ export function useLive<T>(ctx: ChatCtx, read: (() => Promise<T>) | null): { dat
     setData(undefined);
     setError(undefined);
     setLoading(!!read);
-    reload();
+    void reload();
   }, [read, reload]);
 
   useEffect(() => {
@@ -51,8 +52,8 @@ export function useLive<T>(ctx: ChatCtx, read: (() => Promise<T>) | null): { dat
       if (stopped) stop();
       else stops.push(stop);
     };
-    void ctx.sdk?.dataChanges?.subscribe(() => reload()).then(keep, () => {});
-    void ctx.sdk?.resourceSync?.onChanged?.(() => reload())?.then(keep, () => {});
+    void ctx.sdk?.dataChanges?.subscribe(() => void reload()).then(keep, () => {});
+    void ctx.sdk?.resourceSync?.onChanged?.(() => void reload())?.then(keep, () => {});
     return () => {
       stopped = true;
       for (const stop of stops) stop();

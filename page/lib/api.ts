@@ -20,6 +20,13 @@ export interface Person {
   kind: string;
 }
 
+/** Someone who takes part in this chat. */
+export interface Member extends Person {
+  isMe: boolean;
+  messageCount: number;
+  lastMessageAt: number | null;
+}
+
 export interface Channel {
   id: string;
   name: string;
@@ -37,6 +44,30 @@ export interface Reaction {
   names: string[];
 }
 
+export interface Attachment {
+  id: string;
+  /** Relative to this chat's folder (`files/...`), on the device that sent it. */
+  file: string;
+  name: string;
+  mime: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  /** A small JPEG as a data: address, for images. */
+  preview: string | null;
+}
+
+/** A file that is in this chat's folder and not sent yet. */
+export interface StagedFile {
+  file: string;
+  name: string;
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+  preview?: string;
+}
+
 export interface Message {
   id: string;
   channelId: string;
@@ -50,10 +81,15 @@ export interface Message {
   replyCount: number;
   lastReplyAt: number | null;
   reactions: Reaction[];
+  attachments: Attachment[];
 }
 
-// The person at this device (see backend `me`).
-const ME = { author: "You", authorKind: "user" } as const;
+/** The name the person at this device writes under (see backend `me`): their
+ *  profile's, once the page has read it. */
+let ownName = "You";
+export function setOwnName(name: string): void {
+  ownName = name;
+}
 
 export function errorCode(error: unknown): string {
   const e = error as { code?: string; message?: string } | undefined;
@@ -66,6 +102,11 @@ const MESSAGES: Record<string, string> = {
   chat_topic_too_long: "The topic can be up to 250 characters.",
   chat_message_too_long: "The message is too long. Shorten it and send again.",
   chat_message_empty: "Type a message first.",
+  chat_file_too_large: "A pasted or uploaded file can be up to 8 MB. Use the paper clip for a larger one.",
+  chat_file_empty: "The file is empty.",
+  chat_file_not_here: "This file is on the device that sent it.",
+  chat_too_many_files: "A message can carry up to 10 files.",
+  chat_folder_missing: "This chat has no folder on this device yet.",
   chat_channel_archived: "This channel is archived.",
   chat_not_author: "You can change only messages you wrote.",
 };
@@ -80,23 +121,34 @@ export function api(ctx: ChatCtx) {
   const call = async <T>(verb: string, params: Record<string, unknown> = {}): Promise<T> => {
     const fn = ctx.methods?.[`@rightplace/chat.${verb}`];
     if (typeof fn !== "function") throw new Error(`Chat method ${verb} is not available`);
-    return (await fn({ resourceId: ctx.resourceId, ...ME, ...params })) as T;
+    return (await fn({ resourceId: ctx.resourceId, author: ownName, authorKind: "user", ...params })) as T;
   };
   return {
-    bootstrap: () => call<{ me: Person; name: string; channels: Channel[] }>("bootstrap"),
+    bootstrap: () => call<{ me: Person; name: string; channels: Channel[]; people: Member[] }>("bootstrap"),
     createChannel: (name: string, topic: string) => call<Channel>("createChannel", { name, topic }),
     updateChannel: (channelId: string, name: string, topic: string) => call<Channel>("updateChannel", { channelId, name, topic }),
     archiveChannel: (channelId: string) => call<Channel>("archiveChannel", { channelId, archived: true }),
     listMessages: (channelId: string, before?: { createdAt: number; id: string }) =>
       call<{ messages: Message[]; hasMore: boolean }>("listMessages", { channelId, ...(before ? { before } : {}) }),
     listThread: (messageId: string) => call<{ root: Message; replies: Message[] }>("listThread", { messageId }),
-    postMessage: (channelId: string, body: string, parentId?: string) =>
-      call<Message>("postMessage", { channelId, body, id: crypto.randomUUID(), ...(parentId ? { parentId } : {}) }),
+    postMessage: (channelId: string, body: string, files: StagedFile[] = [], parentId?: string) =>
+      call<Message>("postMessage", {
+        channelId,
+        body,
+        id: crypto.randomUUID(),
+        ...(parentId ? { parentId } : {}),
+        ...(files.length ? { attachments: files.map(({ size: _size, ...file }) => file) } : {}),
+      }),
+    filesFolder: () => call<{ folder: string }>("filesFolder"),
+    uploadFile: (name: string, data: string) => call<{ file: string; name: string; size: number }>("uploadFile", { name, data }),
+    fileInfo: (file: string) => call<{ file: string; size: number }>("fileInfo", { file }),
+    discardFile: (file: string) => call<{ ok: boolean }>("discardFile", { file }),
+    attachmentPath: (attachmentId: string) => call<{ path: string; name: string }>("attachmentPath", { attachmentId }),
     editMessage: (messageId: string, body: string) => call<Message>("editMessage", { messageId, body }),
     deleteMessage: (messageId: string) => call<{ ok: boolean }>("deleteMessage", { messageId }),
     toggleReaction: (messageId: string, emoji: string) => call<Message>("toggleReaction", { messageId, emoji }),
     markRead: (channelId: string) => call<{ ok: boolean }>("markRead", { channelId }),
-    search: (query: string) => call<{ messages: Message[] }>("search", { query, limit: 50 }),
+    messagesBy: (authorId: string) => call<{ messages: Message[] }>("search", { authorId, limit: 100 }),
   };
 }
 

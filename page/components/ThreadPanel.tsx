@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@rightplace/ui";
-import type { Api, ChatCtx, Message } from "../lib/api.js";
+import { X } from "lucide-react";
+import type { Api, ChatCtx, Message, StagedFile } from "../lib/api.js";
 import { useLive } from "../lib/useLive.js";
 import { Composer } from "./Composer.js";
+import type { OpenFile } from "./Attachments.js";
 import { MessageItem, continues } from "./MessageItem.js";
 
 export interface ThreadPanelProps {
@@ -11,12 +13,14 @@ export interface ThreadPanelProps {
   rootId: string;
   channelName: string;
   onClose: () => void;
+  onOpenLink: (url: string) => void;
+  onOpenFile: OpenFile;
   onReact: (message: Message, emoji: string) => void;
   onEdit: (message: Message, body: string) => Promise<void>;
   onDelete: (message: Message) => void;
 }
 
-export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onReact, onEdit, onDelete }: ThreadPanelProps) {
+export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink, onOpenFile, onReact, onEdit, onDelete }: ThreadPanelProps) {
   const read = useMemo(() => () => api.listThread(rootId), [api, rootId]);
   const { data, error, loading, reload } = useLive(ctx, read);
   const list = useRef<HTMLDivElement>(null);
@@ -33,8 +37,8 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onReact, o
         <span className="comp-chat__bar-title">Thread</span>
         <span className="comp-chat__bar-topic">#{channelName}</span>
         <span className="comp-chat__bar-spacer" />
-        <Button variant="ghost" onClick={onClose} aria-label="Close thread">
-          Close
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close thread" title="Close thread">
+          <X />
         </Button>
       </div>
       <div className="comp-chat__timeline" ref={list}>
@@ -42,7 +46,7 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onReact, o
         {error != null && !data && <div className="comp-chat__empty">The thread could not be loaded.</div>}
         {data && (
           <>
-            <MessageItem message={data.root} showHead resourceId={ctx.resourceId} onReact={onReact} onEdit={onEdit} onDelete={onDelete} />
+            <MessageItem message={data.root} showHead ctx={ctx} onOpenLink={onOpenLink} onOpenFile={onOpenFile} onReact={onReact} onEdit={onEdit} onDelete={onDelete} />
             <div className="comp-chat__thread-count">
               {count} {count === 1 ? "reply" : "replies"}
             </div>
@@ -51,7 +55,9 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onReact, o
                 key={m.id}
                 message={m}
                 showHead={!continues(data.replies[i - 1], m)}
-                resourceId={ctx.resourceId}
+                ctx={ctx}
+                onOpenLink={onOpenLink}
+                onOpenFile={onOpenFile}
                 onReact={onReact}
                 onEdit={onEdit}
                 onDelete={onDelete}
@@ -61,13 +67,16 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onReact, o
         )}
       </div>
       <Composer
-        placeholder="Reply…"
+        ctx={ctx}
+        api={api}
+        takesDrops
+        placeholder="Reply"
         draftKey={`thread:${rootId}`}
         disabled={!data || data.root.deleted && count === 0}
-        onSend={async (body) => {
+        onSend={async (body: string, files: StagedFile[]) => {
           if (!data) return;
-          await api.postMessage(data.root.channelId, body, rootId);
-          reload();
+          await api.postMessage(data.root.channelId, body, files, rootId);
+          await reload();
         }}
       />
     </aside>

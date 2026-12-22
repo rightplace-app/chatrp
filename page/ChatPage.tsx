@@ -1,10 +1,27 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Input, useConfirm, useToast } from "@rightplace/ui";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  SearchInput,
+  SidebarMenuItem,
+  useConfirm,
+  useToast,
+} from "@rightplace/ui";
+import { Bot, Ellipsis, Hash, Plus, User, X } from "lucide-react";
 import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
-import { api as makeApi, errorText, type Channel, type ChatCtx, type Message } from "./lib/api.js";
-import { dayKey, dayLabel } from "./lib/format.js";
+import { api as makeApi, errorText, setOwnName, type Attachment, type Channel, type ChatCtx, type Message } from "./lib/api.js";
+import { absolutePath, isImage } from "./lib/files.js";
+import { tinyPicture } from "./lib/picture.js";
+import { agoLabel, dayKey, dayLabel } from "./lib/format.js";
 import { useLive } from "./lib/useLive.js";
-import { buildChatSidebarModel } from "./lib/chat-host-sidebar.js";
+import { buildChatSidebarModel, filterChat, personLabel, targetOf } from "./lib/chat-host-sidebar.js";
+import { openWebLink } from "./lib/openLink.js";
+import { ImageModal } from "./components/Attachments.js";
+import { OwnProfileContext, type OwnProfile } from "./components/Avatar.js";
 import { ChannelModal } from "./components/ChannelModal.js";
 import { Composer } from "./components/Composer.js";
 import { MessageItem, continues } from "./components/MessageItem.js";
@@ -25,14 +42,32 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
 
   const readBoot = useMemo(() => () => api.bootstrap(), [api]);
   const boot = useLive(ctx, readBoot);
-  const channels = boot.data?.channels ?? [];
+  const channels = useMemo(() => boot.data?.channels ?? [], [boot.data]);
+  // My name and picture are the ones in my RightPlace profile. An older Core UI
+  // does not hand them out: then it is "You" with an initial.
+  const [own, setOwn] = useState<OwnProfile & { icon: string | null }>({ name: null, url: null, icon: null });
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const profile = await (ctx as unknown as AppletCtx).sdk.avatars?.own?.();
+      if (!profile || !alive) return;
+      if (profile.name) setOwnName(profile.name);
+      const icon = profile.url ? await tinyPicture(profile.url) : null;
+      if (alive) setOwn({ ...profile, icon });
+    })().catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [ctx]);
+  const people = useMemo(() => (boot.data?.people ?? []).map((p) => (p.isMe && own.name ? { ...p, name: own.name } : p)), [boot.data, own.name]);
 
   const [channelId, setChannelId] = useState<string | null>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
   const [modal, setModal] = useState<{ channel?: Channel } | null>(null);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Message[] | null>(null);
+  /** Whose messages are shown in place of the channel. */
+  const [personId, setPersonId] = useState<string | null>(null);
   const [older, setOlder] = useState<Older | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
@@ -70,7 +105,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
     (id: string) => {
       setChannelId(id);
       setThreadId(null);
-      setResults(null);
+      setPersonId(null);
       void ctx.sdk?.appletState?.set({ scopeKey: STATE_KEY, resourceId: ctx.resourceId, value: JSON.stringify({ channelId: id }) })?.catch(() => {});
     },
     [ctx],
@@ -125,6 +160,18 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [lastId, activeId, latest.loading]);
 
+  // The composer grows with its text and files, which shortens the timeline.
+  const showsChannel = !!activeId && !personId;
+  useEffect(() => {
+    const el = timeline.current;
+    if (!el || !showsChannel) return;
+    const watch = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [showsChannel, activeId]);
+
   // Reading a channel marks it read on this device.
   const unread = current?.unread ?? 0;
   useEffect(() => {
@@ -158,15 +205,32 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
     [api, confirm, toast],
   );
 
-  const runSearch = async () => {
-    const text = query.trim();
-    if (!text) return setResults(null);
-    try {
-      setResults((await api.search(text)).messages);
-    } catch (err) {
-      toast({ title: "Search failed", message: errorText(err), severity: "error" });
-    }
-  };
+  const person = people.find((p) => p.id === personId) ?? null;
+  const openPerson = useCallback((id: string) => {
+    setPersonId(id);
+    setThreadId(null);
+  }, []);
+  const readPerson = useMemo(() => (personId ? () => api.messagesBy(personId) : null), [api, personId]);
+  const theirs = useLive(ctx, readPerson);
+
+  const onOpenLink = useCallback((url: string) => void openWebLink(ctx as unknown as AppletCtx, url), [ctx]);
+
+  const [image, setImage] = useState<Attachment | null>(null);
+  const openOutside = useCallback(
+    async (attachment: Attachment) => {
+      try {
+        await api.attachmentPath(attachment.id); // refuses a file that is not on this device
+        const path = await absolutePath(ctx as unknown as AppletCtx, attachment.file);
+        const local = (ctx as unknown as AppletCtx).sdk.localFiles;
+        if (!local || !path) throw new Error("Files open in the RightPlace app.");
+        await local.openPath(path);
+      } catch (err) {
+        toast({ title: `Could not open ${attachment.name}`, message: errorText(err), severity: "error" });
+      }
+    },
+    [api, ctx, toast],
+  );
+  const onOpenFile = useCallback((a: Attachment) => (isImage(a.mime) && (a.preview || a.width) ? setImage(a) : void openOutside(a)), [openOutside]);
 
   const archive = async (channel: Channel) => {
     const ok = await confirm({ title: `Archive #${channel.name}?`, description: "The channel leaves the list. Its messages are kept.", confirmLabel: "Archive" });
@@ -181,129 +245,132 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
 
   const nameOf = (id: string) => channels.find((c) => c.id === id)?.name ?? "archived";
 
-  const openResult = (m: Message) => {
+  const openMessage = (m: Message) => {
     openChannel(m.channelId);
     setThreadId(m.parentId ?? (m.replyCount > 0 ? m.id : null));
   };
 
-  // The channel list lives in RightPlace's own left sidebar (Applet sidebar).
-  // The in-page rail below is only the fallback where that is not available.
-  const [sideQuery, setSideQuery] = useState("");
-  const [sideResults, setSideResults] = useState<Message[] | null>(null);
-  useEffect(() => {
-    const text = sideQuery.trim();
-    if (!text) return setSideResults(null);
-    let alive = true;
-    api.search(text).then(
-      (found) => alive && setSideResults(found.messages),
-      () => alive && setSideResults([]),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api, sideQuery, boot.data]);
+  // The channels and people live in RightPlace's own left sidebar. The in-page
+  // rail below is only the fallback where that is not available.
   const sidebarModel = useMemo(
-    () => (boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, activeId, query: sideQuery, results: sideResults }) : null),
-    [boot.data, channels, activeId, sideQuery, sideResults],
+    () =>
+      boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, people, activeChannelId: personId ? null : activeId, activePersonId: personId, query, ownPicture: own.icon }) : null,
+    [boot.data, channels, people, activeId, personId, query, own.icon],
   );
+  const openRow = (rowId: string) => {
+    const target = targetOf(rowId);
+    if (target?.kind === "channel") openChannel(target.id);
+    else if (target) openPerson(target.id);
+  };
   const { hostSidebar } = useSidebarHost({
     ctx: ctx as unknown as AppletCtx,
     model: sidebarModel,
     onAction: (action, host) => {
-      if (action.type === "search") setSideQuery(action.query);
-      else if (action.type === "select" && action.blockId === "search") {
-        const found = sideResults?.find((m) => m.id === action.id);
-        if (found) openResult(found);
-      } else if (action.type === "select") openChannel(action.id);
-      else if (action.type === "toolbar" && action.id === "newChannel") setModal({});
+      if (action.type === "search") setQuery(action.query);
+      else if (action.type === "select") openRow(action.id);
+      else if (action.type === "sectionAction" && action.id === "newChannel") setModal({});
       else if (action.type === "contextMenu" && action.id) {
-        const channel = channels.find((c) => c.id === action.id);
+        const target = targetOf(action.id);
+        const channel = target?.kind === "channel" ? channels.find((c) => c.id === target.id) : undefined;
         if (!channel) return;
         host.presentMenu(action.token, [
-          { label: "Details", onAction: () => setModal({ channel }) },
-          ...(channel.id !== "general" ? [{ separator: true }, { label: "Archive", danger: true, onAction: () => void archive(channel) }] : []),
+          { label: "Channel details", onAction: () => setModal({ channel }) },
+          ...(channel.id !== "general" ? [{ separator: true }, { label: "Archive channel", danger: true, onAction: () => void archive(channel) }] : []),
         ]);
       }
     },
   });
+  // RightPlace answers a moment after the menu is sent. Until then show neither,
+  // so the fallback rail does not flash each time the page opens.
+  const [waited, setWaited] = useState(!(ctx as unknown as AppletCtx).sdk?.workspaces?.setSidebar);
+  const sent = !!sidebarModel;
+  useEffect(() => {
+    if (!sent || waited) return;
+    const timer = window.setTimeout(() => setWaited(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [sent, waited]);
+  const shown = filterChat(channels, people, query);
 
   return (
+    <OwnProfileContext.Provider value={own}>
     <div className="comp-chat">
-      {!hostSidebar && (
-      <nav className="comp-chat__rail" aria-label="Channels">
-        <div className="comp-chat__bar" style={{ height: "var(--toolbar-height)" }}>
-          <span className="comp-chat__bar-title">{boot.data?.name ?? "Chat"}</span>
-        </div>
-        <div className="comp-chat__rail-search">
-          <Input
-            value={query}
-            placeholder="Search messages"
-            aria-label="Search messages"
-            onChange={(e) => {
-              setQuery(e.target.value);
-              if (!e.target.value) setResults(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) void runSearch();
-              if (e.key === "Escape") {
-                setQuery("");
-                setResults(null);
-              }
-            }}
-          />
-        </div>
-        <div className="comp-chat__rail-heading">
-          <span>Channels</span>
-          <Button variant="ghost" onClick={() => setModal({})} aria-label="Create a channel" title="Create a channel">
-            +
-          </Button>
-        </div>
-        <div className="comp-chat__channels">
-          {boot.loading && !boot.data && <div className="comp-chat__empty">Loading…</div>}
-          {boot.error != null && !boot.data && <div className="comp-chat__empty">The channels could not be loaded: {errorText(boot.error)}</div>}
-          {channels.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`comp-chat__channel${c.id === activeId && !results ? " comp-chat__channel--active" : ""}${c.unread > 0 ? " comp-chat__channel--unread" : ""}`}
-              aria-current={c.id === activeId ? "page" : undefined}
-              data-rp-id={c.id}
-              data-rp-type="rightplace.chat.channel"
-              data-rp-label={`#${c.name}`}
-              data-rp-source={ctx.resourceId}
-              onClick={() => openChannel(c.id)}
-            >
-              <span className="comp-chat__channel-hash">#</span>
-              <span className="comp-chat__channel-name">{c.name}</span>
-              {c.unread > 0 && c.id !== activeId && <span className="comp-chat__badge">{c.unread > 99 ? "99+" : c.unread}</span>}
-            </button>
-          ))}
-        </div>
-      </nav>
+      {!hostSidebar && (waited || boot.error != null) && (
+        <nav className="comp-chat__rail" aria-label="Channels and people">
+          <div className="comp-chat__rail-search">
+            <SearchInput value={query} placeholder="Search channels, people" onChange={(e) => setQuery(e.target.value)} onClear={() => setQuery("")} />
+          </div>
+          <div className="comp-chat__rail-list">
+            <div className="comp-chat__rail-heading">
+              <span>Channels</span>
+              <Button variant="ghost" size="icon-sm" onClick={() => setModal({})} aria-label="Create a channel" title="Create a channel">
+                <Plus />
+              </Button>
+            </div>
+            {boot.error != null && !boot.data && <div className="comp-chat__empty">The channels could not be loaded: {errorText(boot.error)}</div>}
+            {shown.channels.map((c) => (
+              <SidebarMenuItem
+                key={c.id}
+                depth={1}
+                active={!personId && c.id === activeId}
+                role="button"
+                tabIndex={0}
+                data-rp-id={c.id}
+                data-rp-type="rightplace.chat.channel"
+                data-rp-label={`#${c.name}`}
+                data-rp-source={ctx.resourceId}
+                onClick={() => openChannel(c.id)}
+                onKeyDown={(e) => e.key === "Enter" && openChannel(c.id)}
+              >
+                <Hash size={14} />
+                <span className="comp-chat__rail-name">{c.name}</span>
+                {c.unread > 0 && c.id !== activeId && <span>{c.unread > 99 ? "99+" : c.unread}</span>}
+              </SidebarMenuItem>
+            ))}
+            <div className="comp-chat__rail-heading">
+              <span>People</span>
+            </div>
+            {shown.people.map((p) => (
+              <SidebarMenuItem
+                key={p.id}
+                depth={1}
+                active={p.id === personId}
+                role="button"
+                tabIndex={0}
+                data-rp-id={p.id}
+                data-rp-type="rightplace.chat.person"
+                data-rp-label={p.name}
+                data-rp-source={ctx.resourceId}
+                onClick={() => openPerson(p.id)}
+                onKeyDown={(e) => e.key === "Enter" && openPerson(p.id)}
+              >
+                {p.kind === "user" ? <User size={14} /> : <Bot size={14} />}
+                <span className="comp-chat__rail-name">{personLabel(p)}</span>
+              </SidebarMenuItem>
+            ))}
+          </div>
+        </nav>
       )}
 
       <section className="comp-chat__main">
-        {results ? (
+        {person ? (
           <>
             <div className="comp-chat__bar" style={{ height: "var(--toolbar-height)" }}>
-              <span className="comp-chat__bar-title">Search</span>
+              <span className="comp-chat__bar-title">{personLabel(person)}</span>
               <span className="comp-chat__bar-topic">
-                {results.length} {results.length === 1 ? "message" : "messages"} for “{query.trim()}”
+                {person.messageCount} {person.messageCount === 1 ? "message" : "messages"}
               </span>
               <span className="comp-chat__bar-spacer" />
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setResults(null);
-                  setQuery("");
-                }}
-              >
-                Close
+              <Button variant="ghost" size="icon" onClick={() => setPersonId(null)} aria-label="Back to the channel" title="Back to the channel">
+                <X />
               </Button>
             </div>
             <div className="comp-chat__timeline">
-              {results.length === 0 && <div className="comp-chat__empty">No messages match.</div>}
-              {results.map((m) => (
+              {theirs.loading && !theirs.data && <div className="comp-chat__empty">Loading messages…</div>}
+              {theirs.error != null && !theirs.data && <div className="comp-chat__empty">The messages could not be loaded: {errorText(theirs.error)}</div>}
+              {theirs.data?.messages.length === 0 && (
+                <div className="comp-chat__empty">{person.isMe ? "You have not written anything yet." : `${person.name} has not written anything yet.`}</div>
+              )}
+              {theirs.data?.messages.map((m) => (
                 <button
                   key={m.id}
                   type="button"
@@ -312,12 +379,13 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
                   data-rp-type="rightplace.chat.message"
                   data-rp-label={`${m.author.name}: ${m.body.slice(0, 80)}`}
                   data-rp-source={ctx.resourceId}
-                  onClick={() => openResult(m)}
+                  onClick={() => openMessage(m)}
                 >
-                  <div className="comp-chat__result-meta">
-                    #{nameOf(m.channelId)} · {m.author.name} · {new Date(m.createdAt).toLocaleString()}
-                  </div>
-                  <div className="comp-chat__body">{m.body}</div>
+                  <span className="comp-chat__result-meta">
+                    #{nameOf(m.channelId)} · {m.parentId ? "in a thread · " : ""}
+                    {agoLabel(m.createdAt)}
+                  </span>
+                  <span className="comp-chat__result-body">{m.body || m.attachments.map((a) => a.name).join(", ")}</span>
                 </button>
               ))}
             </div>
@@ -325,17 +393,26 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
         ) : current ? (
           <>
             <div className="comp-chat__bar" style={{ height: "var(--toolbar-height)" }}>
-              <span className="comp-chat__bar-title"># {current.name}</span>
+              <Hash size={14} className="comp-chat__bar-icon" />
+              <span className="comp-chat__bar-title">{current.name}</span>
               {current.topic && <span className="comp-chat__bar-topic">{current.topic}</span>}
               <span className="comp-chat__bar-spacer" />
-              <Button variant="ghost" onClick={() => setModal({ channel: current })}>
-                Details
-              </Button>
-              {current.id !== "general" && (
-                <Button variant="ghost" onClick={() => void archive(current)}>
-                  Archive
-                </Button>
-              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="Channel menu" title="Channel menu">
+                    <Ellipsis />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setModal({ channel: current })}>Channel details</DropdownMenuItem>
+                  {current.id !== "general" && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => void archive(current)}>Archive channel</DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             <div
               className="comp-chat__timeline"
@@ -354,7 +431,13 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
               )}
               {latest.loading && !latest.data && <div className="comp-chat__empty">Loading messages…</div>}
               {latest.error != null && !latest.data && <div className="comp-chat__empty">The messages could not be loaded: {errorText(latest.error)}</div>}
-              {latest.data && messages.length === 0 && <div className="comp-chat__empty">This is the start of #{current.name}. Write the first message.</div>}
+              {latest.data && messages.length === 0 && (
+                <div className="comp-chat__start">
+                  <Hash size={24} />
+                  <div className="comp-chat__start-title">{current.name}</div>
+                  <div className="comp-chat__start-text">{current.topic || "Nobody has written here yet."}</div>
+                </div>
+              )}
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt);
@@ -364,7 +447,9 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
                     <MessageItem
                       message={m}
                       showHead={newDay || !continues(prev, m)}
-                      resourceId={ctx.resourceId}
+                      ctx={ctx}
+                      onOpenLink={onOpenLink}
+                      onOpenFile={onOpenFile}
                       onReact={onReact}
                       onEdit={onEdit}
                       onDelete={(msg) => void onDelete(msg)}
@@ -375,12 +460,15 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
               })}
             </div>
             <Composer
+              ctx={ctx}
+              api={api}
+              takesDrops={!threadId}
               placeholder={`Message #${current.name}`}
               draftKey={`channel:${current.id}`}
-              onSend={async (body) => {
+              onSend={async (body, files) => {
                 atBottom.current = true;
-                await api.postMessage(current.id, body);
-                latest.reload();
+                await api.postMessage(current.id, body, files);
+                await latest.reload();
               }}
             />
           </>
@@ -389,13 +477,15 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
         )}
       </section>
 
-      {threadId && current && !results && (
+      {threadId && current && !person && (
         <ThreadPanel
           ctx={ctx}
           api={api}
           rootId={threadId}
           channelName={current.name}
           onClose={() => setThreadId(null)}
+          onOpenLink={onOpenLink}
+          onOpenFile={onOpenFile}
           onReact={onReact}
           onEdit={onEdit}
           onDelete={(msg) => void onDelete(msg)}
@@ -407,11 +497,19 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
         channel={modal?.channel}
         onClose={() => setModal(null)}
         onSave={async (name, topic) => {
-          if (modal?.channel) await api.updateChannel(modal.channel.id, name, topic);
-          else openChannel((await api.createChannel(name, topic)).id);
-          boot.reload();
+          if (modal?.channel) {
+            await api.updateChannel(modal.channel.id, name, topic);
+            await boot.reload();
+            return;
+          }
+          const made = await api.createChannel(name, topic);
+          // The list has to hold the new channel before it can be opened.
+          await boot.reload();
+          openChannel(made.id);
         }}
       />
+      <ImageModal ctx={ctx} image={image} onOpenOutside={(a) => void openOutside(a)} onClose={() => setImage(null)} />
     </div>
+    </OwnProfileContext.Provider>
   );
 }

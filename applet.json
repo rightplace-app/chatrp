@@ -23,7 +23,7 @@
   "color": "#0ea5e9",
   "category": "Operations",
   "description": "Channels, threads and reactions for a project. Each Chat has its own channels.",
-  "agent_instruction": "Chat holds a project's conversations in channels. Call @rightplace/chat.listChannels to find a channel id, @rightplace/chat.listMessages to read a channel (oldest first; pass before to go further back), @rightplace/chat.listThread to read the replies under a message, and @rightplace/chat.search to find text. Post with @rightplace/chat.postMessage (parentId makes it a reply in a thread). You can edit or delete only messages you wrote. Every call takes the Chat's resourceId.",
+  "agent_instruction": "Chat holds a project's conversations in channels. Call @rightplace/chat.listChannels to find a channel id, @rightplace/chat.listMessages to read a channel (oldest first; pass before to go further back), @rightplace/chat.listThread to read the replies under a message, and @rightplace/chat.search to find messages by text or by writer. Post with @rightplace/chat.postMessage (parentId makes it a reply in a thread). To send a file, save it with @rightplace/chat.uploadFile and pass the returned file in attachments. Give your own name in author. You can edit or delete only messages you wrote. Every call takes the Chat's resourceId.",
   "maturity": "alpha",
   "systemApplet": false,
   "resourceTypes": [
@@ -37,7 +37,13 @@
     "system:sidecar",
     "native:capabilities",
     "resource_sync:read",
-    "resource_sync:manage"
+    "resource_sync:manage",
+    "places:write",
+    "fs:project",
+    "fs:project:write",
+    "fs:local:read",
+    "fs:local:write",
+    "media:read"
   ],
   "categories": [
     {
@@ -47,6 +53,10 @@
     {
       "id": "messages",
       "label": "Messages"
+    },
+    {
+      "id": "files",
+      "label": "Files"
     },
     {
       "id": "system",
@@ -119,7 +129,7 @@
       "category": "channels",
       "permission": "resourceDb:read",
       "defaultEnabled": true,
-      "description": "Who is calling and the channels of this chat with unread counts.",
+      "description": "Who is calling, the channels with unread counts and the people of this chat.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -433,7 +443,7 @@
       "category": "messages",
       "permission": "resourceDb:write",
       "defaultEnabled": true,
-      "description": "Post a message to a channel. With parentId it is a reply in that message's thread.",
+      "description": "Post a message to a channel, with files from uploadFile if any. With parentId it is a reply in that message's thread.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -445,8 +455,7 @@
             "type": "string"
           },
           "body": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "parentId": {
             "type": "string"
@@ -465,11 +474,43 @@
               "user",
               "agent"
             ]
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 10,
+            "description": "Files from uploadFile.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "mime": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                },
+                "preview": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "name"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
-          "channelId",
-          "body"
+          "channelId"
         ],
         "additionalProperties": false
       },
@@ -666,7 +707,7 @@
       "category": "messages",
       "permission": "resourceDb:read",
       "defaultEnabled": true,
-      "description": "Find messages whose text contains the query, newest first.",
+      "description": "Find messages by text, by writer or both, newest first.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -695,10 +736,218 @@
               "user",
               "agent"
             ]
+          },
+          "authorId": {
+            "type": "string",
+            "description": "Only messages this person wrote (an author.id)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.filesFolder",
+      "category": "files",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "The folder that holds this chat's files, created when missing.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.uploadFile",
+      "category": "files",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Save a file (base64, up to 8 MB) to attach to a message with postMessage.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "data": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
           }
         },
         "required": [
-          "query"
+          "name",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.fileInfo",
+      "category": "files",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "The size of a file in this chat's folder.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.discardFile",
+      "category": "files",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Remove a file that was uploaded and never sent.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.attachmentPath",
+      "category": "files",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "Where an attached file is on this device, relative to the project folder.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "attachmentId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "attachmentId"
         ],
         "additionalProperties": false
       },
@@ -722,7 +971,9 @@
     "@rightplace/chat.editMessage",
     "@rightplace/chat.deleteMessage",
     "@rightplace/chat.toggleReaction",
-    "@rightplace/chat.search"
+    "@rightplace/chat.search",
+    "@rightplace/chat.uploadFile",
+    "@rightplace/chat.attachmentPath"
   ],
   "events": {
     "publishes": [],
@@ -756,7 +1007,8 @@
           "include": [
             "channels",
             "messages",
-            "reactions"
+            "reactions",
+            "attachments"
           ],
           "exclude": [],
           "policies": {
@@ -769,6 +1021,10 @@
               "merge": "field-lww-preserve-loser"
             },
             "reactions": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "attachments": {
               "identity": "natural-key",
               "merge": "field-lww-preserve-loser"
             }
