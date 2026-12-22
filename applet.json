@@ -1,0 +1,792 @@
+{
+  "schemaVersion": 2,
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm"
+  },
+  "id": "@rightplace/chat",
+  "version": "0.1.0",
+  "package": {
+    "sdkVersion": "^0.1.0",
+    "minHostVersion": "1.0.0-rc.20",
+    "publisher": {
+      "name": "RightPlace"
+    },
+    "requiresPlatformApi": {
+      "methods": 1
+    }
+  },
+  "name": "Chat",
+  "author": "RightPlace Team",
+  "icon": "MessagesSquare",
+  "color": "#0ea5e9",
+  "category": "Operations",
+  "description": "Channels, threads and reactions for a project. Each Chat has its own channels.",
+  "agent_instruction": "Chat holds a project's conversations in channels. Call @rightplace/chat.listChannels to find a channel id, @rightplace/chat.listMessages to read a channel (oldest first; pass before to go further back), @rightplace/chat.listThread to read the replies under a message, and @rightplace/chat.search to find text. Post with @rightplace/chat.postMessage (parentId makes it a reply in a thread). You can edit or delete only messages you wrote. Every call takes the Chat's resourceId.",
+  "maturity": "alpha",
+  "systemApplet": false,
+  "resourceTypes": [
+    "rightplace.chat.home"
+  ],
+  "scopes": [
+    "resourceDb:read",
+    "resourceDb:write",
+    "resources:read",
+    "events:emit",
+    "system:sidecar",
+    "native:capabilities",
+    "resource_sync:read",
+    "resource_sync:manage"
+  ],
+  "categories": [
+    {
+      "id": "channels",
+      "label": "Channels"
+    },
+    {
+      "id": "messages",
+      "label": "Messages"
+    },
+    {
+      "id": "system",
+      "label": "System"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/chat.health",
+      "category": "system",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "Liveness check of the Chat methods.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "health"
+      ],
+      "scope": "global"
+    },
+    {
+      "name": "@rightplace/chat.getResourceContext",
+      "category": "system",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "A short summary of a chat: its channels and unread counts.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "context"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.bootstrap",
+      "category": "channels",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "Who is calling and the channels of this chat with unread counts.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.listChannels",
+      "category": "channels",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "List the channels of this chat with unread counts and the time of the last message.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "includeArchived": {
+            "type": "boolean"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.createChannel",
+      "category": "channels",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Create a channel. The name is lower-cased and spaces become hyphens.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "topic": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.updateChannel",
+      "category": "channels",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Rename a channel or change its topic.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "channelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.archiveChannel",
+      "category": "channels",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Archive a channel (archived: false restores it). Its messages are kept.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "channelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.listMessages",
+      "category": "messages",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "The latest messages of a channel, oldest first. Pass before to read the page above.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "before": {
+            "type": "object",
+            "properties": {
+              "createdAt": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "channelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.listThread",
+      "category": "messages",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "A message and the replies in its thread.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "messageId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.postMessage",
+      "category": "messages",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Post a message to a channel. With parentId it is a reply in that message's thread.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parentId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "channelId",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.editMessage",
+      "category": "messages",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Change the text of a message you wrote.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "messageId",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.deleteMessage",
+      "category": "messages",
+      "permission": "resourceDb:write",
+      "defaultEnabled": false,
+      "description": "Delete a message you wrote. Replies under it stay.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "messageId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:destructive"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.toggleReaction",
+      "category": "messages",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Add or remove your emoji reaction on a message.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "emoji": {
+            "type": "string",
+            "minLength": 1
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "messageId",
+          "emoji"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.markRead",
+      "category": "messages",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Mark a channel as read on this device.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "readAt": {
+            "type": "number"
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "channelId"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write"
+      ]
+    },
+    {
+      "name": "@rightplace/chat.search",
+      "category": "messages",
+      "permission": "resourceDb:read",
+      "defaultEnabled": true,
+      "description": "Find messages whose text contains the query, newest first.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "author": {
+            "type": "string",
+            "description": "Name to show for the writer. Agents: your own name."
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object"
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    }
+  ],
+  "tools": [
+    "@rightplace/chat.listChannels",
+    "@rightplace/chat.createChannel",
+    "@rightplace/chat.updateChannel",
+    "@rightplace/chat.archiveChannel",
+    "@rightplace/chat.listMessages",
+    "@rightplace/chat.listThread",
+    "@rightplace/chat.postMessage",
+    "@rightplace/chat.editMessage",
+    "@rightplace/chat.deleteMessage",
+    "@rightplace/chat.toggleReaction",
+    "@rightplace/chat.search"
+  ],
+  "events": {
+    "publishes": [],
+    "subscribes": []
+  },
+  "outboundUrl": [],
+  "folderTemplate": "rightplace/chat/{slug}",
+  "addForm": {
+    "fields": [
+      {
+        "id": "name-env",
+        "type": "rp-name-env",
+        "key": "_meta",
+        "label": ""
+      }
+    ]
+  },
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "sync": {
+    "databases": [
+      {
+        "id": "chat",
+        "engine": "sqlite",
+        "scope": "resource",
+        "filename": "chat.db",
+        "schemaEpoch": 1,
+        "tables": {
+          "include": [
+            "channels",
+            "messages",
+            "reactions"
+          ],
+          "exclude": [],
+          "policies": {
+            "channels": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "messages": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            },
+            "reactions": {
+              "identity": "natural-key",
+              "merge": "field-lww-preserve-loser"
+            }
+          }
+        }
+      },
+      {
+        "id": "device",
+        "engine": "sqlite",
+        "scope": "resource",
+        "filename": "device.db",
+        "schemaEpoch": 1,
+        "deviceOnly": true,
+        "tables": {
+          "include": [],
+          "policies": {}
+        }
+      }
+    ]
+  }
+}
