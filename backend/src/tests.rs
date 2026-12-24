@@ -154,10 +154,12 @@ impl Lab {
                 "resources.get" => Ok(json!({ "id": "R1", "resourceType": HOME_TYPE, "name": "Chat" })),
                 "resource.getConfig" => Ok(json!({ "folderPath": "chat" })),
                 "lock.acquire" => Ok(json!({ "lockRef": "held" })),
+                "project.mkdir" if world.devices[at].reads_only => Err(failed("resource_read_only".into())),
                 "lock.release" | "activity.create" | "project.mkdir" => Ok(Value::Null),
                 "project.resolvePath" => Ok(p["path"].clone()),
                 "project.exists" => Ok(json!(world.devices[at].files.contains_key(&path()))),
                 "project.stat" => Ok(json!({ "size": 1 })),
+                "project.delete" if world.devices[at].reads_only => Err(failed("resource_read_only".into())),
                 "project.delete" => {
                     world.devices[at].files.remove(&path());
                     Ok(Value::Null)
@@ -518,10 +520,13 @@ fn whoever_may_only_read_opens_reads_and_downloads() {
     // A deleted file of somebody else is theirs to delete from the server.
     lab.on(0, "deleteMessage", json!({ "messageId": message })).unwrap();
     lab.sync(1);
+    // He cannot delete his copy now; it is not forgotten.
+    assert!(lab.0.borrow().devices[1].files.contains_key("files/hers.txt"));
     // He may write again: what he had begun ends.
     lab.0.borrow_mut().devices[1].reads_only = false;
     lab.settle(1);
     assert_eq!(lab.stored(), BTreeSet::from(["HIS".to_string()]));
+    assert!(!lab.0.borrow().devices[1].files.contains_key("files/hers.txt"));
 }
 
 #[test]

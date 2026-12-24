@@ -108,7 +108,7 @@ pub fn remember_originals(ctx: &Ctx, files: &[(String, String)], at: i64) -> Res
 
 /// This account may only read the chat now. What it still had to send stays here,
 /// for the day it may write again; its downloads go on.
-fn read_only(error: &MethodError) -> bool {
+pub fn read_only(error: &MethodError) -> bool {
     error.code.as_deref() == Some("resource_read_only") || error.message.contains("resource_read_only")
 }
 
@@ -152,14 +152,17 @@ fn original(ctx: &Ctx, resource: &Value, local: &Value) -> Result<Next, MethodEr
     // 1. Not written yet, or never.
     let Some(row) = row else {
         if now() - local["created_at"].as_i64().unwrap_or(0) > ABANDONED_MS {
-            files::delete_local(ctx, resource, &local["file"]);
-            drop_local()?;
+            if files::delete_local(ctx, resource, &local["file"]) {
+                drop_local()?;
+            }
         }
         return Ok(Next::Settled);
     };
     // 2. Its message was deleted.
     if !row["removed_at"].is_null() {
-        files::delete_local(ctx, resource, &local["file"]);
+        if !files::delete_local(ctx, resource, &local["file"]) {
+            return Ok(Next::Settled);
+        }
         return match remove_stored(ctx, own) {
             Ok(true) => drop_local().map(|()| Next::Settled),
             Ok(false) => Ok(Next::Settled),

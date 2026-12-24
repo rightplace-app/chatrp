@@ -208,15 +208,24 @@ pub fn is_here(ctx: &Ctx, resource: &Value, file: &Value) -> Result<bool, Method
 }
 
 /// Deletes a file of this chat's folder; one that is not here is fine.
-pub fn delete_local(ctx: &Ctx, resource: &Value, file: &Value) {
-    if let Ok(path) = checked(file.as_str().unwrap_or_default()).and_then(|rel| resolve(ctx, resource, rel)) {
-        let _ = ctx.op("project.delete", json!({ "path": path }));
-    }
+/// False when this account may only read: RightPlace deletes nothing in the folder
+/// then, and the file has to be remembered for later.
+pub fn delete_local(ctx: &Ctx, resource: &Value, file: &Value) -> bool {
+    let Ok(path) = checked(file.as_str().unwrap_or_default()).and_then(|rel| resolve(ctx, resource, rel)) else { return true };
+    !matches!(ctx.op("project.delete", json!({ "path": path })).map_err(op_err), Err(error) if transfers::read_only(&error))
 }
 
+/// The `files/` folder for a download. Whoever may only read makes no folder in a
+/// chat of somebody else; RightPlace's download makes it for them.
 pub fn make_folder(ctx: &Ctx, resource: &Value) -> Result<(), MethodError> {
-    ctx.op("project.mkdir", json!({ "path": resolve(ctx, resource, "files")? })).map_err(op_err)?;
-    Ok(())
+    let path = resolve(ctx, resource, "files")?;
+    if ctx.op("project.exists", json!({ "path": path })).map_err(op_err)? == json!(true) {
+        return Ok(());
+    }
+    match ctx.op("project.mkdir", json!({ "path": path })).map_err(op_err) {
+        Err(error) if transfers::read_only(&error) => Ok(()),
+        made => made.map(|_| ()),
+    }
 }
 
 /// `files/<name>` for a download: the name it was sent with, made safe for
