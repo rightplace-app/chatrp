@@ -200,7 +200,7 @@ fn open(ctx: &Ctx, o: &Obj) -> Result<Value, MethodError> {
     if resource["resourceType"] != HOME_TYPE {
         return Err(fail("wrong_resource_type"));
     }
-    ctx.op("resourceDb.migrate", json!({ "database": CHAT_DB, "migrations": [{ "id": "001", "sql": SCHEMA }, { "id": "002", "sql": files::FILES_MIGRATION }, { "id": "003", "sql": transfers::TRANSFERS_MIGRATION }] })).map_err(op_err)?;
+    ctx.op("resourceDb.migrate", json!({ "database": CHAT_DB, "migrations": [{ "id": "001", "sql": SCHEMA }, { "id": "002", "sql": files::FILES_MIGRATION }, { "id": "003", "sql": transfers::TRANSFERS_MIGRATION }, { "id": "004", "sql": transfers::STORED_FILES_MIGRATION }] })).map_err(op_err)?;
     ctx.op("resourceDb.migrate", json!({ "database": DEVICE_DB, "migrations": [{ "id": "001", "sql": DEVICE_SCHEMA }, { "id": "002", "sql": transfers::DEVICE_MIGRATION }, { "id": "003", "sql": transfers::DOWNLOAD_REFERENCE_MIGRATION }] })).map_err(op_err)?;
     Ok(resource)
 }

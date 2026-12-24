@@ -23,6 +23,10 @@ pub const TRANSFERS_MIGRATION: &str = "ALTER TABLE attachments ADD COLUMN refere
 ALTER TABLE attachments ADD COLUMN uploaded TEXT;\
 ALTER TABLE attachments ADD COLUMN upload_error TEXT;\
 ALTER TABLE attachments ADD COLUMN removed_at INTEGER;";
+/// Chat database 004: every file this chat may have on the server. A row is
+/// written with the reference it names, before the first byte is sent, so a file
+/// that no message names any more is still found and deleted, by any device.
+pub const STORED_FILES_MIGRATION: &str = "CREATE TABLE stored_files (file TEXT PRIMARY KEY, reference TEXT NOT NULL, created_at INTEGER NOT NULL);";
 /// Device database 002: where originals are here, with the last reference this
 /// device made for each, and the downloads the person asked for.
 pub const DEVICE_MIGRATION: &str = "CREATE TABLE originals (attachment_id TEXT PRIMARY KEY, file TEXT NOT NULL, own_reference TEXT, created_at INTEGER NOT NULL);\
@@ -37,6 +41,10 @@ const SCHEDULE: &str = "files";
 /// A message row is written right after its originals' rows; one still missing
 /// after this long was never written.
 const ABANDONED_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// The device that stored a file which lost to another device's deletes it in its
+/// next pass; after this long the others do it.
+const UNNAMED_MS: i64 = 24 * 60 * 60 * 1000;
 
 const NOT_SYNCED: &str = "attachments_not_synced";
 const OTHER_DATABASE: &str = "attachments_other_database";
@@ -160,10 +168,13 @@ fn remove_stored(ctx: &Ctx, reference: &Value) -> Result<(), Next> {
         return Ok(());
     }
     match attach(ctx, "remove", json!({ "reference": reference })) {
-        Ok(_) => Ok(()),
-        Err(code) if code == OTHER_DATABASE || code == "attachments_reference_invalid" => Ok(()),
-        Err(code) => Err(after(&code)),
+        Ok(_) => {}
+        Err(code) if code == OTHER_DATABASE || code == "attachments_reference_invalid" => {}
+        Err(code) => return Err(after(&code)),
     }
+    // A row that stays is found a day later, and its file is deleted once more.
+    let _ = write(ctx, "DELETE FROM stored_files WHERE reference = ?", json!([reference]));
+    Ok(())
 }
 
 /// One original of this device: the table of design 6.2.
@@ -272,7 +283,14 @@ fn offer(ctx: &Ctx, id: &Value, local: &Value, seen: &Value) -> Result<Next, Met
         }
     };
     device_write(ctx, "UPDATE originals SET own_reference = ? WHERE attachment_id = ?", json!([reference, id]))?;
-    write(ctx, "UPDATE attachments SET reference = ?, upload_error = NULL WHERE id = ? AND reference IS ?", json!([reference, id, seen]))?;
+    // One write: a device that knows of the file also knows what named it.
+    batch(
+        ctx,
+        vec![
+            stmt("INSERT OR IGNORE INTO stored_files (file, reference, created_at) VALUES (?, ?, ?)", json!([id_in(&reference), reference, now()])),
+            stmt("UPDATE attachments SET reference = ?, upload_error = NULL WHERE id = ? AND reference IS ?", json!([reference, id, seen])),
+        ],
+    )?;
     Ok(Next::Again)
 }
 
@@ -408,6 +426,16 @@ fn pass(ctx: &Ctx, resource: &Value, retry: bool) -> Result<Pass, MethodError> {
                 if !take(next) {
                     break;
                 }
+            }
+        }
+    }
+    // Files no message names: two devices sent the same one, and the device whose
+    // file was not taken is gone.
+    let unnamed = "SELECT reference FROM stored_files WHERE created_at < ? AND reference NOT IN (SELECT reference FROM attachments WHERE reference IS NOT NULL)";
+    for row in query(ctx, unnamed, json!([now() - UNNAMED_MS]))? {
+        if let Err(next) = remove_stored(ctx, &row["reference"]) {
+            if !take(next) {
+                break;
             }
         }
     }

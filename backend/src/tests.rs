@@ -624,3 +624,46 @@ fn a_message_deleted_while_its_file_comes_leaves_nothing_here() {
         assert_eq!(lab.0.borrow().local[1].query_row("SELECT COUNT(*) FROM downloads", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 }
+
+#[test]
+fn a_stored_file_no_message_names_is_deleted_by_another_device_after_a_day() {
+    let lab = Lab::new();
+    lab.post(0, "a.txt", "A");
+    lab.settle(0);
+    let listed = |lab: &Lab| lab.0.borrow().chat.query_row("SELECT group_concat(file) FROM stored_files", [], |r| r.get::<_, Option<String>>(0)).unwrap();
+    assert_eq!(listed(&lab).as_deref(), Some("file1"));
+    // Another device's file of the same moment won, and the device that sent ours is gone.
+    lab.0.borrow().chat.execute_batch(
+        "INSERT INTO stored_files SELECT 'file9', replace(reference, 'file1', 'file9'), created_at FROM stored_files;
+         UPDATE attachments SET reference = replace(reference, 'file1', 'file9'), uploaded = 'file9';",
+    ).unwrap();
+    lab.0.borrow_mut().server.insert("file9".into(), "A".into());
+    // It has a day to delete it itself.
+    lab.settle(1);
+    assert_eq!(lab.0.borrow().server.len(), 2);
+    lab.0.borrow().chat.execute("UPDATE stored_files SET created_at = created_at - ?", [UNNAMED_FOR_TESTS]).unwrap();
+    // Not by somebody who may only read, and that is nothing to try again.
+    lab.0.borrow_mut().devices[1].reads_only = true;
+    lab.settle(1);
+    assert_eq!(lab.on(1, "carryFiles", json!({ "scheduledAt": 0 })).unwrap()["left"], false);
+    assert_eq!(lab.0.borrow().server.len(), 2);
+    lab.0.borrow_mut().devices[1].reads_only = false;
+    lab.settle(1);
+    // The named one stays, however old.
+    assert_eq!((lab.0.borrow().server.keys().cloned().collect::<Vec<_>>(), listed(&lab).as_deref()), (vec!["file9".to_owned()], Some("file9")));
+    assert_eq!(lab.state(1), "remote");
+}
+
+/// A little more than the day of `transfers::UNNAMED_MS`.
+const UNNAMED_FOR_TESTS: i64 = 25 * 60 * 60 * 1000;
+
+#[test]
+fn deleting_a_message_leaves_no_line_in_the_list_of_stored_files() {
+    let lab = Lab::new();
+    let message = lab.post(0, "a.txt", "A");
+    lab.settle(0);
+    lab.on(1, "deleteMessage", json!({ "messageId": message })).unwrap();
+    lab.settle(1);
+    assert!(lab.stored().is_empty());
+    assert_eq!(lab.0.borrow().chat.query_row("SELECT COUNT(*) FROM stored_files", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
