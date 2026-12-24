@@ -205,9 +205,8 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   const moving = (latest.data?.messages ?? [])
     .flatMap((m) => m.attachments.filter((a) => a.state === "here" || a.state === "downloading").map((a) => `${a.id}:${a.state}`))
     .join();
-  useEffect(() => {
-    if (moving) kick();
-  }, [moving, kick]);
+  // Also when one is gone: its message was deleted.
+  useEffect(() => kick(), [moving, kick]);
   const onDelete = useCallback(
     async (message: Message) => {
       const ok = await confirm({ title: "Delete message?", description: "The message is removed for everyone in this chat.", confirmLabel: "Delete" });
