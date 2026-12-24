@@ -12,6 +12,8 @@ export interface ComposerProps {
   api: Api;
   placeholder: string;
   disabled?: boolean;
+  /** A Viewer sees why there is nothing to type in. */
+  readOnly?: boolean;
   /** Changes when the composer belongs to another conversation; the draft of each is kept. */
   draftKey: string;
   /** Takes files dropped from the desktop anywhere on the page. One composer at a time. */
@@ -27,7 +29,7 @@ interface Draft {
 const drafts = new Map<string, Draft>();
 const EMPTY: Draft = { text: "", files: [] };
 
-export function Composer({ ctx, api, placeholder, disabled, draftKey, takesDrops, onSend }: ComposerProps) {
+export function Composer({ ctx, api, placeholder, disabled, readOnly, draftKey, takesDrops, onSend }: ComposerProps) {
   const sdk = (ctx as unknown as AppletCtx).sdk;
   const [draft, setDraft] = useState<Draft>(() => drafts.get(draftKey) ?? EMPTY);
   const [sending, setSending] = useState(false);
@@ -96,7 +98,7 @@ export function Composer({ ctx, api, placeholder, disabled, draftKey, takesDrops
   // RightPlace's window takes a drop from the desktop before the page does and
   // tells the page under the pointer; each drop is read once.
   useEffect(() => {
-    if (!takesDrops || !sdk.drops) return;
+    if (!takesDrops || readOnly || !sdk.drops) return;
     let last = "";
     return sdk.drops.on((drop) => {
       if (drop.receiptId === last) return;
@@ -107,7 +109,7 @@ export function Composer({ ctx, api, placeholder, disabled, draftKey, takesDrops
         .then(({ files }) => addPaths(files, problems))
         .catch((err: unknown) => setError(`Could not read the dropped files: ${errorText(err)}`));
     });
-  }, [takesDrops, sdk, addPaths]);
+  }, [takesDrops, readOnly, sdk, addPaths]);
 
   const remove = (file: StagedFile) => {
     change(draftKey, (now) => ({ ...now, files: now.files.filter((f) => f.file !== file.file) }));
@@ -129,6 +131,8 @@ export function Composer({ ctx, api, placeholder, disabled, draftKey, takesDrops
       setSending(false);
     }
   };
+
+  if (readOnly) return <div className="comp-chat__composer comp-chat__composer--read-only">You can read this chat, not write in it.</div>;
 
   return (
     <div

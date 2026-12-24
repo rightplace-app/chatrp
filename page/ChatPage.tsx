@@ -13,7 +13,7 @@ import {
 } from "@rightplace/ui";
 import { Bot, Ellipsis, Hash, Plus, User, X } from "lucide-react";
 import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
-import { api as makeApi, errorText, setOwnName, type Attachment, type Channel, type ChatCtx, type Message } from "./lib/api.js";
+import { api as makeApi, errorText, readsOnly, type Attachment, type Channel, type ChatCtx, type Message } from "./lib/api.js";
 import { absolutePath, isImage } from "./lib/files.js";
 import { tinyPicture } from "./lib/picture.js";
 import { useTransfers } from "./lib/useTransfers.js";
@@ -45,14 +45,13 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   const boot = useLive(ctx, readBoot);
   const channels = useMemo(() => boot.data?.channels ?? [], [boot.data]);
   // My name and picture are the ones in my RightPlace profile. An older Core UI
-  // does not hand them out: then it is "You" with an initial.
-  const [own, setOwn] = useState<OwnProfile & { icon: string | null }>({ name: null, url: null, icon: null });
+  // does not hand them out: then it is the name of the account with an initial.
+  const [own, setOwn] = useState<Omit<OwnProfile, "id"> & { icon: string | null }>({ name: null, url: null, icon: null });
   useEffect(() => {
     let alive = true;
     void (async () => {
       const profile = await (ctx as unknown as AppletCtx).sdk.avatars?.own?.();
       if (!profile || !alive) return;
-      if (profile.name) setOwnName(profile.name);
       const icon = profile.url ? await tinyPicture(profile.url) : null;
       if (alive) setOwn({ ...profile, icon });
     })().catch(() => {});
@@ -60,6 +59,10 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
       alive = false;
     };
   }, [ctx]);
+  const myId = boot.data?.me.id ?? null;
+  const ownProfile = useMemo(() => ({ id: myId, name: own.name, url: own.url }), [myId, own.name, own.url]);
+  // Read on each draw: the owner can change it while the page is open.
+  const readOnly = readsOnly(ctx);
   const people = useMemo(() => (boot.data?.people ?? []).map((p) => (p.isMe && own.name ? { ...p, name: own.name } : p)), [boot.data, own.name]);
 
   const [channelId, setChannelId] = useState<string | null>(null);
@@ -286,8 +289,8 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   // rail below is only the fallback where that is not available.
   const sidebarModel = useMemo(
     () =>
-      boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, people, activeChannelId: personId ? null : activeId, activePersonId: personId, query, ownPicture: own.icon }) : null,
-    [boot.data, channels, people, activeId, personId, query, own.icon],
+      boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, people, activeChannelId: personId ? null : activeId, activePersonId: personId, query, ownPicture: own.icon, readOnly }) : null,
+    [boot.data, channels, people, activeId, personId, query, own.icon, readOnly],
   );
   const openRow = (rowId: string) => {
     const target = targetOf(rowId);
@@ -305,6 +308,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
         const target = targetOf(action.id);
         const channel = target?.kind === "channel" ? channels.find((c) => c.id === target.id) : undefined;
         if (!channel) return;
+        if (readsOnly(ctx)) return;
         host.presentMenu(action.token, [
           { label: "Channel details", onAction: () => setModal({ channel }) },
           ...(channel.id !== "general" ? [{ separator: true }, { label: "Archive channel", danger: true, onAction: () => void archive(channel) }] : []),
@@ -324,7 +328,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   const shown = filterChat(channels, people, query);
 
   return (
-    <OwnProfileContext.Provider value={own}>
+    <OwnProfileContext.Provider value={ownProfile}>
     <FileActionsContext.Provider value={fileActions}>
     <div className="comp-chat">
       {!hostSidebar && (waited || boot.error != null) && (
@@ -335,9 +339,11 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
           <div className="comp-chat__rail-list">
             <div className="comp-chat__rail-heading">
               <span>Channels</span>
-              <Button variant="ghost" size="icon-sm" onClick={() => setModal({})} aria-label="Create a channel" title="Create a channel">
-                <Plus />
-              </Button>
+              {!readOnly && (
+                <Button variant="ghost" size="icon-sm" onClick={() => setModal({})} aria-label="Create a channel" title="Create a channel">
+                  <Plus />
+                </Button>
+              )}
             </div>
             {boot.error != null && !boot.data && <div className="comp-chat__empty">The channels could not be loaded: {errorText(boot.error)}</div>}
             {shown.channels.map((c) => (
@@ -430,7 +436,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
               <span className="comp-chat__bar-title">{current.name}</span>
               {current.topic && <span className="comp-chat__bar-topic">{current.topic}</span>}
               <span className="comp-chat__bar-spacer" />
-              <DropdownMenu>
+              {!readOnly && (<DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" aria-label="Channel menu" title="Channel menu">
                     <Ellipsis />
@@ -445,7 +451,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
                     </>
                   )}
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>)}
             </div>
             <div
               className="comp-chat__timeline"
@@ -481,6 +487,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
                       message={m}
                       showHead={newDay || !continues(prev, m)}
                       ctx={ctx}
+                      readOnly={readOnly}
                       onOpenLink={onOpenLink}
                       onOpenFile={onOpenFile}
                       onReact={onReact}
@@ -495,6 +502,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
             <Composer
               ctx={ctx}
               api={api}
+              readOnly={readOnly}
               takesDrops={!threadId}
               placeholder={`Message #${current.name}`}
               draftKey={`channel:${current.id}`}
@@ -515,6 +523,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
         <ThreadPanel
           ctx={ctx}
           api={api}
+          readOnly={readOnly}
           rootId={threadId}
           channelName={current.name}
           onClose={() => setThreadId(null)}

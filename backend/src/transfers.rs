@@ -106,6 +106,12 @@ pub fn remember_originals(ctx: &Ctx, files: &[(String, String)], at: i64) -> Res
     batch_in(ctx, DEVICE_DB, rows.collect())
 }
 
+/// This account may only read the chat now. What it still had to send stays here,
+/// for the day it may write again; its downloads go on.
+fn read_only(error: &MethodError) -> bool {
+    error.code.as_deref() == Some("resource_read_only") || error.message.contains("resource_read_only")
+}
+
 /// What a pass goes on with after one row.
 enum Next {
     /// The row needs nothing more now.
@@ -320,7 +326,11 @@ pub fn sync_files(ctx: &Ctx, params: Value) -> R {
             // Each round changes the row towards an end; the bound is for a
             // world that keeps changing meanwhile.
             for _ in 0..5 {
-                match original(ctx, &resource, &local)? {
+                let next = match original(ctx, &resource, &local) {
+                    Err(error) if read_only(&error) => Next::Settled,
+                    next => next?,
+                };
+                match next {
                     Next::Again => {
                         match device(ctx, "SELECT * FROM originals WHERE attachment_id = ?", json!([local["attachment_id"]]))?.pop() {
                             Some(fresh) => local = fresh,
@@ -344,7 +354,10 @@ pub fn sync_files(ctx: &Ctx, params: Value) -> R {
         // Files of deleted messages, whichever device stored them.
         for row in query(ctx, "SELECT id, reference FROM attachments WHERE removed_at IS NOT NULL AND reference IS NOT NULL", json!([]))? {
             match remove_stored(ctx, &row["reference"]) {
-                Ok(true) => write(ctx, "UPDATE attachments SET reference = NULL WHERE id = ? AND reference = ?", json!([row["id"], row["reference"]]))?,
+                Ok(true) => match write(ctx, "UPDATE attachments SET reference = NULL WHERE id = ? AND reference = ?", json!([row["id"], row["reference"]])) {
+                    Err(error) if read_only(&error) => break,
+                    written => written?,
+                },
                 Ok(false) => {}
                 Err(_) => {
                     take(Next::NotSynced);

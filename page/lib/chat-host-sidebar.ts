@@ -13,6 +13,8 @@ export interface ChatSidebarInput {
   query: string;
   /** My profile picture as a small data: address. */
   ownPicture?: string | null;
+  /** Nothing here makes or changes a channel. */
+  readOnly?: boolean;
 }
 
 /** Row ids carry what they are, so one search list can hold both. */
@@ -26,7 +28,7 @@ export function targetOf(rowId: string): SidebarTarget | null {
 }
 
 export function personLabel(person: Member): string {
-  return person.isMe && person.name !== "You" ? `${person.name} (you)` : person.name;
+  return person.isMe ? `${person.name} (you)` : person.name;
 }
 
 function matches(name: string, query: string): boolean {
@@ -40,7 +42,7 @@ export function filterChat(channels: Channel[], people: Member[], query: string)
 }
 
 export function buildChatSidebarModel(input: ChatSidebarInput): SidebarModel {
-  const { title, channels, people, activeChannelId, activePersonId, query, ownPicture } = input;
+  const { title, channels, people, activeChannelId, activePersonId, query, ownPicture, readOnly } = input;
   const channelItem = (c: Channel): SidebarItem => ({
     id: channelRow(c.id),
     label: c.name,
@@ -64,7 +66,7 @@ export function buildChatSidebarModel(input: ChatSidebarInput): SidebarModel {
         id: "channels",
         label: "Channels",
         emptyText: "No channels yet.",
-        actions: [{ type: "button", id: "newChannel", icon: "Plus", label: "Create a channel" }],
+        actions: readOnly ? [] : [{ type: "button", id: "newChannel", icon: "Plus", label: "Create a channel" }],
         content: { type: "list", id: "channel-list", multiSelect: false, selected: activeChannelId ? [channelRow(activeChannelId)] : [], items: channels.map(channelItem) },
       },
       {

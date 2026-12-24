@@ -29,6 +29,8 @@ export interface MessageItemProps {
   /** False for a message that continues the one above (same author, minutes apart). */
   showHead: boolean;
   ctx: ChatCtx;
+  /** Nothing can be written: no actions, and reactions only show. */
+  readOnly: boolean;
   onOpenFile: OpenFile;
   onOpenLink: (url: string) => void;
   onReact: (message: Message, emoji: string) => void;
@@ -38,7 +40,7 @@ export interface MessageItemProps {
   onOpenThread?: (message: Message) => void;
 }
 
-export function MessageItem({ message, showHead, ctx, onOpenFile, onOpenLink, onReact, onEdit, onDelete, onOpenThread }: MessageItemProps) {
+export function MessageItem({ message, showHead, ctx, readOnly, onOpenFile, onOpenLink, onReact, onEdit, onDelete, onOpenThread }: MessageItemProps) {
   const authorName = useShownName(message.author);
   const [draft, setDraft] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -115,6 +117,7 @@ export function MessageItem({ message, showHead, ctx, onOpenFile, onOpenLink, on
                 title={r.names.join(", ")}
                 aria-pressed={r.mine}
                 aria-label={`${r.emoji} ${r.count}`}
+                disabled={readOnly}
                 onClick={() => onReact(message, r.emoji)}
               >
                 {r.emoji} <span>{r.count}</span>
@@ -130,7 +133,7 @@ export function MessageItem({ message, showHead, ctx, onOpenFile, onOpenLink, on
           </Button>
         )}
       </div>
-      {draft === null && !message.deleted && (
+      {!readOnly && draft === null && !message.deleted && (
         <div className="comp-chat__actions" role="toolbar" aria-label="Message actions">
           {picking ? (
             QUICK.map((emoji) => (
