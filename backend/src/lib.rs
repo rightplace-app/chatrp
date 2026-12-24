@@ -706,3 +706,6 @@ fn search(ctx: &Ctx, params: Value) -> R {
     let me = me(&o)?;
     Ok(json!({ "messages": shape_messages(ctx, &me, rows)? }))
 }
+
+#[cfg(test)]
+mod tests;
