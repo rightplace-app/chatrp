@@ -200,12 +200,14 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   // Uploads and downloads of this chat's files. A pass writes rows, and each
   // write refreshes the messages (`dataChanges`).
   const { transfers, kick } = useTransfers(ctx, api);
-  // A message with files that this page did not send (an agent here, another window):
-  // its files are uploaded now and not at the next quiet pass.
-  const filesHere = (latest.data?.messages ?? []).flatMap((m) => m.attachments.filter((a) => a.state === "here").map((a) => a.id)).join();
+  // Files that something else than this page sent or asked for (an agent here,
+  // another window) go on now and not at the next quiet pass.
+  const moving = (latest.data?.messages ?? [])
+    .flatMap((m) => m.attachments.filter((a) => a.state === "here" || a.state === "downloading").map((a) => `${a.id}:${a.state}`))
+    .join();
   useEffect(() => {
-    if (filesHere) kick();
-  }, [filesHere, kick]);
+    if (moving) kick();
+  }, [moving, kick]);
   const onDelete = useCallback(
     async (message: Message) => {
       const ok = await confirm({ title: "Delete message?", description: "The message is removed for everyone in this chat.", confirmLabel: "Delete" });
