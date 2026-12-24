@@ -122,6 +122,7 @@ const MESSAGES: Record<string, string> = {
   attachments_not_synced: "Turn on Sync for this chat to download files from your other devices.",
   attachments_not_found: "This file is no longer on Sync.",
   attachments_corrupt: "The file arrived damaged. Download it again.",
+  attachments_closed: "This chat was closed on this computer while the file was on its way.",
   attachments_upload_limited: "Today's uploads for this chat are used up. The file goes out tomorrow.",
   attachments_unavailable: "Sync could not be reached. Try again.",
   chat_too_many_files: "A message can carry up to 10 files.",
