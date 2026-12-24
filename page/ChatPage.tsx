@@ -15,13 +15,12 @@ import { Bot, Ellipsis, Hash, Plus, User, X } from "lucide-react";
 import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { api as makeApi, errorText, readsOnly, type Attachment, type Channel, type ChatCtx, type Message } from "./lib/api.js";
 import { absolutePath, isImage } from "./lib/files.js";
-import { tinyPicture } from "./lib/picture.js";
+import { membersOf, PeopleContext, usePeople, useRowPictures } from "./lib/people.js";
 import { agoLabel, dayKey, dayLabel } from "./lib/format.js";
 import { useLive } from "./lib/useLive.js";
 import { buildChatSidebarModel, filterChat, personLabel, targetOf } from "./lib/chat-host-sidebar.js";
 import { openWebLink } from "./lib/openLink.js";
 import { ImageModal } from "./components/Attachments.js";
-import { OwnProfileContext, type OwnProfile } from "./components/Avatar.js";
 import { ChannelModal } from "./components/ChannelModal.js";
 import { Composer } from "./components/Composer.js";
 import { MessageItem, continues } from "./components/MessageItem.js";
@@ -43,27 +42,12 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   const readBoot = useMemo(() => () => api.bootstrap(), [api]);
   const boot = useLive(ctx, readBoot);
   const channels = useMemo(() => boot.data?.channels ?? [], [boot.data]);
-  // My name and picture are the ones in my RightPlace profile. An older Core UI
-  // does not hand them out: then it is the name of the account with an initial.
-  const [own, setOwn] = useState<Omit<OwnProfile, "id"> & { icon: string | null }>({ name: null, url: null, icon: null });
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      const profile = await (ctx as unknown as AppletCtx).sdk.avatars?.own?.();
-      if (!profile || !alive) return;
-      const icon = profile.url ? await tinyPicture(profile.url) : null;
-      if (alive) setOwn({ ...profile, icon });
-    })().catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [ctx]);
-  const myId = boot.data?.me.id ?? null;
-  const ownProfile = useMemo(() => ({ id: myId, name: own.name, url: own.url }), [myId, own.name, own.url]);
+  const { people: here } = usePeople(ctx);
+  const rowPictures = useRowPictures(here);
   // Read on each draw: the owner can change it while the page is open.
   const readOnly = readsOnly(ctx);
-  const withOthers = ctx.resource?.shared === true || (boot.data?.people ?? []).some((p) => p.kind === "user" && !p.isMe);
-  const people = useMemo(() => (boot.data?.people ?? []).map((p) => (p.isMe && own.name ? { ...p, name: own.name } : p)), [boot.data, own.name]);
+  const people = useMemo(() => membersOf(here, boot.data?.people ?? []), [here, boot.data]);
+  const withOthers = ctx.resource?.shared === true || people.some((p) => p.kind === "user" && !p.isMe);
 
   const [channelId, setChannelId] = useState<string | null>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -258,8 +242,8 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   // rail below is only the fallback where that is not available.
   const sidebarModel = useMemo(
     () =>
-      boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, people, activeChannelId: personId ? null : activeId, activePersonId: personId, query, ownPicture: own.icon, readOnly }) : null,
-    [boot.data, channels, people, activeId, personId, query, own.icon, readOnly],
+      boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, people, activeChannelId: personId ? null : activeId, activePersonId: personId, query, pictures: rowPictures, readOnly }) : null,
+    [boot.data, channels, people, activeId, personId, query, rowPictures, readOnly],
   );
   const openRow = (rowId: string) => {
     const target = targetOf(rowId);
@@ -297,7 +281,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   const shown = filterChat(channels, people, query);
 
   return (
-    <OwnProfileContext.Provider value={ownProfile}>
+    <PeopleContext.Provider value={here}>
     <div className="comp-chat">
       {!hostSidebar && (waited || boot.error != null) && (
         <nav className="comp-chat__rail" aria-label="Channels and people">
@@ -522,6 +506,6 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
       />
       <ImageModal ctx={ctx} image={image} onOpenOutside={(a) => void openOutside(a)} onClose={() => setImage(null)} />
     </div>
-    </OwnProfileContext.Provider>
+    </PeopleContext.Provider>
   );
 }

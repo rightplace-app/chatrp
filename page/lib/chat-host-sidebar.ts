@@ -11,8 +11,8 @@ export interface ChatSidebarInput {
   activeChannelId: string | null;
   activePersonId: string | null;
   query: string;
-  /** My profile picture as a small data: address. */
-  ownPicture?: string | null;
+  /** Profile pictures as small data: addresses, by account. */
+  pictures?: ReadonlyMap<string, string>;
   /** Nothing here makes or changes a channel. */
   readOnly?: boolean;
 }
@@ -42,14 +42,14 @@ export function filterChat(channels: Channel[], people: Member[], query: string)
 }
 
 export function buildChatSidebarModel(input: ChatSidebarInput): SidebarModel {
-  const { title, channels, people, activeChannelId, activePersonId, query, ownPicture, readOnly } = input;
+  const { title, channels, people, activeChannelId, activePersonId, query, pictures, readOnly } = input;
   const channelItem = (c: Channel): SidebarItem => ({
     id: channelRow(c.id),
     label: c.name,
     icon: "Hash",
     ...(c.unread > 0 && c.id !== activeChannelId ? { trailing: c.unread > 99 ? "99+" : String(c.unread) } : {}),
   });
-  const personItem = (p: Member): SidebarItem => ({ id: personRow(p.id), label: personLabel(p), icon: p.kind === "user" ? "User" : "Bot", ...(p.isMe && ownPicture ? { iconImage: ownPicture } : {}) });
+  const personItem = (p: Member): SidebarItem => ({ id: personRow(p.id), label: personLabel(p), icon: p.kind === "user" ? "User" : "Bot", ...(pictures?.has(p.id) ? { iconImage: pictures.get(p.id) } : {}) });
   const found = filterChat(channels, people, query);
   return {
     title,
