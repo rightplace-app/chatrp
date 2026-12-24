@@ -41,7 +41,7 @@ const PAGE_MAX: i64 = 200;
 mod files;
 mod transfers;
 use files::{attachment_path, discard_file, file_info, files_folder, upload_file};
-use transfers::{cancel_download, download_attachment, sync_files};
+use transfers::{cancel_download, carry_files, download_attachment, sync_files};
 
 rp_applet_guest::methods! {
     health => health,
@@ -67,6 +67,7 @@ rp_applet_guest::methods! {
     downloadAttachment => download_attachment,
     cancelDownload => cancel_download,
     syncFiles => sync_files,
+    carryFiles => carry_files,
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +201,7 @@ fn open(ctx: &Ctx, o: &Obj) -> Result<Value, MethodError> {
         return Err(fail("wrong_resource_type"));
     }
     ctx.op("resourceDb.migrate", json!({ "database": CHAT_DB, "migrations": [{ "id": "001", "sql": SCHEMA }, { "id": "002", "sql": files::FILES_MIGRATION }, { "id": "003", "sql": transfers::TRANSFERS_MIGRATION }] })).map_err(op_err)?;
-    ctx.op("resourceDb.migrate", json!({ "database": DEVICE_DB, "migrations": [{ "id": "001", "sql": DEVICE_SCHEMA }, { "id": "002", "sql": transfers::DEVICE_MIGRATION }] })).map_err(op_err)?;
+    ctx.op("resourceDb.migrate", json!({ "database": DEVICE_DB, "migrations": [{ "id": "001", "sql": DEVICE_SCHEMA }, { "id": "002", "sql": transfers::DEVICE_MIGRATION }, { "id": "003", "sql": transfers::DOWNLOAD_REFERENCE_MIGRATION }] })).map_err(op_err)?;
     Ok(resource)
 }
 
@@ -600,6 +601,9 @@ fn post_message(ctx: &Ctx, params: Value) -> R {
         ),
     );
     batch(ctx, writes)?;
+    if !originals.is_empty() {
+        transfers::carry(ctx);
+    }
     // A person who posts has seen the channel up to here.
     if me.kind == "user" {
         set_read(ctx, &channel_id, at)?;
@@ -649,7 +653,10 @@ fn delete_message(ctx: &Ctx, params: Value) -> R {
             stmt("UPDATE attachments SET removed_at = ?, name = '', preview = NULL WHERE message_id = ? AND removed_at IS NULL", json!([now(), id])),
         ],
     )?;
-    // The files here and on the server go in the next `syncFiles`.
+    // Its files here and on the server go in the next pass.
+    if !query(ctx, "SELECT id FROM attachments WHERE message_id = ? LIMIT 1", json!([id]))?.is_empty() {
+        transfers::carry(ctx);
+    }
     Ok(json!({ "ok": true, "messageId": id }))
 }
 

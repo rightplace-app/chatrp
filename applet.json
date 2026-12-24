@@ -26,6 +26,7 @@
   "agent_instruction": "Chat holds a project's conversations in channels. Call @rightplace/chat.listChannels to find a channel id, @rightplace/chat.listMessages to read a channel (oldest first; pass before to go further back), @rightplace/chat.listThread to read the replies under a message, and @rightplace/chat.search to find messages by text or by writer. Post with @rightplace/chat.postMessage (parentId makes it a reply in a thread). To send a file, save it with @rightplace/chat.uploadFile and pass the returned file in attachments. Give your own name in author. You can edit or delete only messages you wrote. Every call takes the Chat's resourceId.",
   "maturity": "alpha",
   "systemApplet": false,
+  "projectSharing": {},
   "resourceTypes": [
     "rightplace.chat.home"
   ],
@@ -45,7 +46,8 @@
     "fs:local:write",
     "media:read",
     "attachments:read",
-    "attachments:write"
+    "attachments:write",
+    "cron:register"
   ],
   "categories": [
     {
@@ -945,6 +947,44 @@
         "kind:action",
         "safety:write"
       ]
+    },
+    {
+      "name": "@rightplace/chat.carryFiles",
+      "category": "files",
+      "permission": "resourceDb:write",
+      "defaultEnabled": true,
+      "description": "Uploads, downloads and deletions of files with no page open. Core runs it every 5 seconds while something is left to do, and once when the app starts.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "scheduleRef": {
+            "type": "string"
+          },
+          "scheduledAt": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "left": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "left"
+        ]
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ]
     }
   ],
   "tools": [
@@ -1032,5 +1072,18 @@
         }
       }
     ]
-  }
+  },
+  "crons": [
+    {
+      "kind": "method",
+      "id": "files",
+      "handler": "@rightplace/chat.carryFiles",
+      "resourceTypes": [
+        "rightplace.chat.home"
+      ],
+      "intervalMs": 5000,
+      "timeoutMs": 20000,
+      "autoStart": "resource-resume"
+    }
+  ]
 }

@@ -10,6 +10,9 @@ use std::rc::Rc;
 
 #[derive(Default)]
 struct Device {
+    /// Core runs `carryFiles` for this device.
+    scheduled: bool,
+    local_only: bool,
     files: BTreeMap<String, String>,
     /// file id → (state, code, kind, path)
     transfers: BTreeMap<String, (String, Value, String, String)>,
@@ -164,6 +167,11 @@ impl Lab {
                     world.devices[at].files.remove(&path());
                     Ok(Value::Null)
                 }
+                "cron.registerMethod" | "cron.unregisterMethod" => {
+                    world.devices[at].scheduled = op == "cron.registerMethod";
+                    Ok(Value::Null)
+                }
+                "resourceSync.status" => Ok(json!({ "enabled": !world.devices[at].local_only })),
                 _ if op.starts_with("attachments.") => attachments(world, op, &p).map_err(failed),
                 "resourceDb.batch" if world.devices[at].reads_only && p["database"] == "chat" => Err(failed("resource_read_only".into())),
                 _ => sql(if p["database"] == "device" { &mut world.local[at] } else { &mut world.chat }, op, &p).map_err(|e| failed(format!("{e}: {}", p["sql"]))),
@@ -227,6 +235,18 @@ impl Lab {
             };
             world.devices[device].transfers.insert(id, end);
         }
+    }
+
+    /// What Core does while no page is open: the schedule until it stops itself.
+    fn carried(&self, device: usize) {
+        for turn in 0..12 {
+            if !self.0.borrow().devices[device].scheduled {
+                return;
+            }
+            self.on(device, "carryFiles", json!({ "scheduleRef": "s1", "scheduledAt": turn * 5_000 })).unwrap();
+            self.finish(device);
+        }
+        panic!("the schedule never stops");
     }
 
     /// Runs passes and transfers on a device until nothing changes.
@@ -536,5 +556,71 @@ fn a_preview_written_past_this_code_is_not_shown() {
     for (written, shown) in [("https://example.com/a.jpg", false), ("data:image/svg+xml;base64,AAAA", false), ("data:image/jpeg;base64,AAAA", true)] {
         lab.0.borrow().chat.execute("UPDATE attachments SET preview = ?", [written]).unwrap();
         assert_eq!(lab.attachment(0)["preview"].is_string(), shown, "{written}");
+    }
+}
+
+#[test]
+fn files_travel_with_no_page_open() {
+    let lab = Lab::new();
+    let message = lab.post(0, "a.txt", "A");
+    lab.carried(0);
+    assert_eq!(lab.state(1), "remote");
+    assert!(!lab.0.borrow().devices[1].scheduled);
+    lab.on(1, "downloadAttachment", json!({ "attachmentId": lab.attachment(1)["id"] })).unwrap();
+    lab.carried(1);
+    assert_eq!(lab.state(1), "here");
+    lab.on(0, "deleteMessage", json!({ "messageId": message })).unwrap();
+    lab.carried(0);
+    assert!(lab.stored().is_empty());
+    assert!(lab.0.borrow().devices[0].files.is_empty());
+}
+
+#[test]
+fn the_schedule_waits_for_sync_and_not_for_a_chat_without_it() {
+    let lab = Lab::new();
+    lab.post(0, "a.txt", "A");
+    lab.0.borrow_mut().devices[0].synced = false;
+    let tick = |device| lab.on(device, "carryFiles", json!({ "scheduleRef": "s1", "scheduledAt": 0 })).unwrap();
+    assert_eq!(tick(0)["left"], true);
+    assert!(lab.0.borrow().devices[0].scheduled);
+    lab.0.borrow_mut().devices[0].local_only = true;
+    assert_eq!(tick(0)["left"], false);
+    assert!(!lab.0.borrow().devices[0].scheduled);
+    // A chat this device never opened: nothing is made, nothing is left.
+    assert_eq!(tick(1)["left"], false);
+    assert!(lab.0.borrow().local[1].prepare("SELECT * FROM originals").is_err());
+}
+
+#[test]
+fn a_failed_upload_begins_again_once_a_minute() {
+    let lab = Lab::new();
+    lab.post(0, "a.txt", "A");
+    lab.sync(0);
+    for transfer in lab.0.borrow_mut().devices[0].transfers.values_mut() {
+        (transfer.0, transfer.1) = ("failed".into(), json!("attachments_network"));
+    }
+    let state = || lab.0.borrow().devices[0].transfers.values().next().unwrap().0.clone();
+    let tick = |at: i64| lab.on(0, "carryFiles", json!({ "scheduleRef": "s1", "scheduledAt": at })).unwrap();
+    assert_eq!((tick(65_000)["left"].clone(), state()), (json!(true), "failed".into()));
+    assert_eq!((tick(120_000)["left"].clone(), state()), (json!(true), "queued".into()));
+}
+
+#[test]
+fn a_message_deleted_while_its_file_comes_leaves_nothing_here() {
+    for arrived in [true, false] {
+        let lab = Lab::new();
+        let message = lab.post(0, "a.txt", "A");
+        lab.settle(0);
+        lab.on(1, "downloadAttachment", json!({ "attachmentId": lab.attachment(1)["id"] })).unwrap();
+        if arrived {
+            lab.finish(1);
+            assert_eq!(lab.0.borrow().devices[1].files.len(), 1);
+        }
+        // The sender deletes it everywhere; the synced row names no file any more.
+        lab.on(0, "deleteMessage", json!({ "messageId": message })).unwrap();
+        lab.settle(0);
+        lab.carried(1);
+        assert!(lab.0.borrow().devices[1].files.is_empty());
+        assert_eq!(lab.0.borrow().local[1].query_row("SELECT COUNT(*) FROM downloads", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 }
