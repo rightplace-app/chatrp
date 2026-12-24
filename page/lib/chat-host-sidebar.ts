@@ -28,7 +28,7 @@ export function targetOf(rowId: string): SidebarTarget | null {
 }
 
 export function personLabel(person: Member): string {
-  return person.isMe ? `${person.name} (you)` : person.name;
+  return person.isMe && person.kind === "user" ? `${person.name} (you)` : person.name;
 }
 
 function matches(name: string, query: string): boolean {
