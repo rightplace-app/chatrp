@@ -10,6 +10,8 @@ import { MessageItem, continues } from "./MessageItem.js";
 export interface ThreadPanelProps {
   ctx: ChatCtx;
   api: Api;
+  readOnly: boolean;
+  withOthers: boolean;
   rootId: string;
   channelName: string;
   onClose: () => void;
@@ -20,7 +22,7 @@ export interface ThreadPanelProps {
   onDelete: (message: Message) => void;
 }
 
-export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink, onOpenFile, onReact, onEdit, onDelete }: ThreadPanelProps) {
+export function ThreadPanel({ ctx, api, readOnly, withOthers, rootId, channelName, onClose, onOpenLink, onOpenFile, onReact, onEdit, onDelete }: ThreadPanelProps) {
   const read = useMemo(() => () => api.listThread(rootId), [api, rootId]);
   const { data, error, loading, reload } = useLive(ctx, read);
   const list = useRef<HTMLDivElement>(null);
@@ -46,7 +48,7 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink
         {error != null && !data && <div className="comp-chat__empty">The thread could not be loaded.</div>}
         {data && (
           <>
-            <MessageItem message={data.root} showHead ctx={ctx} onOpenLink={onOpenLink} onOpenFile={onOpenFile} onReact={onReact} onEdit={onEdit} onDelete={onDelete} />
+            <MessageItem message={data.root} showHead ctx={ctx} readOnly={readOnly} onOpenLink={onOpenLink} onOpenFile={onOpenFile} onReact={onReact} onEdit={onEdit} onDelete={onDelete} />
             <div className="comp-chat__thread-count">
               {count} {count === 1 ? "reply" : "replies"}
             </div>
@@ -56,6 +58,7 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink
                 message={m}
                 showHead={!continues(data.replies[i - 1], m)}
                 ctx={ctx}
+                readOnly={readOnly}
                 onOpenLink={onOpenLink}
                 onOpenFile={onOpenFile}
                 onReact={onReact}
@@ -69,6 +72,8 @@ export function ThreadPanel({ ctx, api, rootId, channelName, onClose, onOpenLink
       <Composer
         ctx={ctx}
         api={api}
+        readOnly={readOnly}
+        withOthers={withOthers}
         takesDrops
         placeholder="Reply"
         draftKey={`thread:${rootId}`}

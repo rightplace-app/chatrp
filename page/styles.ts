@@ -75,6 +75,8 @@ const CSS = `
 .comp-chat__message:hover .comp-chat__actions, .comp-chat__message:focus-within .comp-chat__actions { opacity: 1; pointer-events: auto; }
 
 .comp-chat__composer { flex-shrink: 0; padding: 0 16px 16px; }
+.comp-chat__composer--read-only { padding-top: 12px; border-top: 1px solid ${LINE}; opacity: 0.7; }
+.comp-chat__composer-note { padding: 4px 2px 0; opacity: 0.7; }
 .comp-chat__composer-row { display: flex; align-items: flex-end; gap: 6px; }
 .comp-chat__composer-box { display: flex; flex-direction: column; gap: 8px; padding: 7px 8px; border: 1px solid ${LINE}; border-radius: 10px; background: var(--card); }
 .comp-chat__composer-box:focus-within { border-color: color-mix(in oklch, var(--foreground), transparent 70%); }

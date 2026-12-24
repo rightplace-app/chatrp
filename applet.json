@@ -102,14 +102,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [],
@@ -139,14 +132,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [],
@@ -178,14 +164,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [],
@@ -221,14 +200,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -268,14 +240,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -312,14 +277,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -374,14 +332,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -415,14 +366,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -466,14 +410,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           },
           "attachments": {
             "type": "array",
@@ -544,14 +481,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -586,14 +516,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -634,14 +557,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -679,14 +595,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -728,14 +637,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           },
           "authorId": {
             "type": "string",
@@ -768,14 +670,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [],
@@ -812,14 +707,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -854,14 +742,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -895,14 +776,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [
@@ -936,14 +810,7 @@
           },
           "author": {
             "type": "string",
-            "description": "Name to show for the writer. Agents: your own name."
-          },
-          "authorKind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "agent"
-            ]
+            "description": "Agents: your own name, shown as the writer. A person's name comes from their account."
           }
         },
         "required": [

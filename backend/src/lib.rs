@@ -22,9 +22,14 @@ const CHAT_DB: &str = "chat";
 const DEVICE_DB: &str = "device";
 const SCHEMA: &str = include_str!("schema.sql");
 const DEVICE_SCHEMA: &str = "CREATE TABLE read_marks (channel_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL);";
-/// The first channel of every chat home. A fixed id, so two devices that
-/// open the same new chat home before they sync make the same row.
+/// The first channel of every chat home. It is there without a row: opening a
+/// chat writes nothing, so somebody whose copy is still empty does not put a new
+/// `general` over the one the others renamed, and a Viewer can open it too. The
+/// row is made with the first change of the channel.
 const GENERAL_ID: &str = "general";
+/// The channels, `general` included. Read this, never the table.
+const CHANNELS: &str = "(SELECT id, name, topic, created_by, created_by_name, created_at, updated_at, archived_at FROM channels \
+  UNION ALL SELECT 'general', 'general', '', '', '', 0, 0, NULL WHERE NOT EXISTS (SELECT 1 FROM channels WHERE id = 'general'))";
 
 const MAX_BODY_BYTES: usize = 8 * 1024;
 const MAX_NAME_CHARS: usize = 80;
@@ -122,21 +127,20 @@ struct Me {
     kind: String,
 }
 
-/// Who wrote it. The page sends `author: "You", authorKind: "user"` for the
-/// person at this device (as the Task Applet does); any other caller is an
-/// agent under the name it gives. The Applet kit of the installed Core has no
-/// `rp_applet_guest::caller()` yet; when it has, the account id replaces
-/// the fixed "user" id here.
+/// Who is calling, as Core knows it. A person is the account signed in here, so
+/// one person is the same author on each of their devices and nobody writes under
+/// another's name from the page. An agent acts for that account under the name it
+/// gives (`author`), which Core cannot prove.
 fn me(o: &Obj) -> Result<Me, MethodError> {
-    let name = opt_str(o, "author")?.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty() && n.chars().count() <= 80);
-    match opt_str(o, "authorKind")?.as_deref() {
-        Some("user") => Ok(Me { id: "user".into(), name: name.unwrap_or_else(|| "You".into()), kind: "user".into() }),
-        None | Some("agent") => {
-            let name = name.unwrap_or_else(|| "Agent".into());
-            Ok(Me { id: format!("agent:{name}"), name, kind: "agent".into() })
-        }
-        Some(_) => Err(invalid()),
+    let caller = rp_applet_guest::caller().ok_or_else(|| fail("chat_caller_unknown"))?;
+    let given = |name: &str| Some(name.trim().to_owned()).filter(|n| !n.is_empty() && n.chars().count() <= 80);
+    // Without an account nothing syncs, and there is one person here.
+    let account = caller.account_id.unwrap_or_else(|| "local".into());
+    if caller.kind == "user" {
+        return Ok(Me { id: account, name: given(&caller.name).unwrap_or_else(|| "Unnamed".into()), kind: "user".into() });
     }
+    let name = opt_str(o, "author")?.as_deref().and_then(given).or_else(|| given(&caller.name)).unwrap_or_else(|| "Agent".into());
+    Ok(Me { id: format!("agent:{account}:{name}"), name, kind: "agent".into() })
 }
 
 fn me_json(me: &Me) -> Value {
@@ -250,32 +254,28 @@ fn topic_of(raw: Option<String>) -> Result<String, MethodError> {
 }
 
 fn name_taken(ctx: &Ctx, name: &str, except: &str) -> Result<bool, MethodError> {
-    Ok(!query(ctx, "SELECT id FROM channels WHERE name = ? AND archived_at IS NULL AND id <> ? LIMIT 1", json!([name, except]))?.is_empty())
+    Ok(!query(ctx, &format!("SELECT id FROM {CHANNELS} WHERE name = ? AND archived_at IS NULL AND id <> ? LIMIT 1"), json!([name, except]))?.is_empty())
 }
 
-fn ensure_general(ctx: &Ctx) -> Result<(), MethodError> {
-    if !query(ctx, "SELECT id FROM channels LIMIT 1", json!([]))?.is_empty() {
-        return Ok(());
-    }
+/// A change of a channel; `general` gets its row first.
+fn change_channel(ctx: &Ctx, id: &str, change: Value) -> Result<(), MethodError> {
     let at = now();
-    batch(
-        ctx,
-        vec![stmt(
-            "INSERT OR IGNORE INTO channels (id, name, topic, created_by, created_by_name, created_at, updated_at) VALUES (?, 'general', '', '', '', ?, ?)",
-            json!([GENERAL_ID, at, at]),
-        )],
-    )
+    let mut writes = vec![change];
+    if id == GENERAL_ID {
+        writes.insert(0, stmt("INSERT OR IGNORE INTO channels (id, name, created_at, updated_at) VALUES (?, 'general', ?, ?)", json!([GENERAL_ID, at, at])));
+    }
+    batch(ctx, writes)
 }
 
 fn channels(ctx: &Ctx, me: &Me, include_archived: bool) -> Result<Vec<Value>, MethodError> {
     let marks = Value::Object(read_marks(ctx)?).to_string();
     let rows = query(
         ctx,
-        "SELECT c.id, c.name, c.topic, c.created_by, c.created_by_name, c.created_at, c.updated_at, c.archived_at, \
+        &format!("SELECT c.id, c.name, c.topic, c.created_by, c.created_by_name, c.created_at, c.updated_at, c.archived_at, \
            (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND m.deleted_at IS NULL AND m.author_id <> ?1 \
               AND m.created_at > COALESCE((SELECT j.value FROM json_each(?2) j WHERE j.key = c.id), 0)) AS unread, \
            (SELECT MAX(m.created_at) FROM messages m WHERE m.channel_id = c.id) AS last_message_at \
-         FROM channels c WHERE (?3 = 1 OR c.archived_at IS NULL) ORDER BY c.name, c.id",
+         FROM {CHANNELS} c WHERE (?3 = 1 OR c.archived_at IS NULL) ORDER BY c.name, c.id"),
         json!([me.id, marks, i64::from(include_archived)]),
     )?;
     Ok(rows.iter().map(channel_json).collect())
@@ -320,7 +320,7 @@ fn channel_json(row: &Value) -> Value {
 }
 
 fn channel_row(ctx: &Ctx, id: &str) -> Result<Value, MethodError> {
-    query(ctx, "SELECT * FROM channels WHERE id = ?", json!([id]))?.into_iter().next().ok_or_else(|| fail("chat_channel_not_found"))
+    query(ctx, &format!("SELECT * FROM {CHANNELS} WHERE id = ?"), json!([id]))?.into_iter().next().ok_or_else(|| fail("chat_channel_not_found"))
 }
 
 fn log_activity(ctx: &Ctx, title: String) {
@@ -420,7 +420,6 @@ fn health(ctx: &Ctx, params: Value) -> R {
 fn get_resource_context(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let resource = open(ctx, &o)?;
-    ensure_general(ctx)?;
     let me = me(&o)?;
     let list = channels(ctx, &me, false)?;
     let mut md = format!("# Chat: {}\n\n{} channels\n", resource["name"].as_str().unwrap_or("Chat"), list.len());
@@ -433,7 +432,6 @@ fn get_resource_context(ctx: &Ctx, params: Value) -> R {
 fn bootstrap(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     let resource = open(ctx, &o)?;
-    ensure_general(ctx)?;
     let me = me(&o)?;
     Ok(json!({ "me": me_json(&me), "name": resource["name"], "channels": channels(ctx, &me, false)?, "people": people(ctx, &me)? }))
 }
@@ -441,7 +439,6 @@ fn bootstrap(ctx: &Ctx, params: Value) -> R {
 fn list_channels(ctx: &Ctx, params: Value) -> R {
     let o = object(&params)?;
     open(ctx, &o)?;
-    ensure_general(ctx)?;
     let include_archived = opt_bool(&o, "includeArchived")?.unwrap_or(false);
     Ok(json!({ "channels": channels(ctx, &me(&o)?, include_archived)? }))
 }
@@ -485,7 +482,7 @@ fn update_channel(ctx: &Ctx, params: Value) -> R {
     if name_taken(ctx, &name, &id)? {
         return Err(fail("chat_channel_name_taken"));
     }
-    batch(ctx, vec![stmt("UPDATE channels SET name = ?, topic = ?, updated_at = ? WHERE id = ?", json!([name, topic, now(), id]))])?;
+    change_channel(ctx, &id, stmt("UPDATE channels SET name = ?, topic = ?, updated_at = ? WHERE id = ?", json!([name, topic, now(), id])))?;
     Ok(channel_json(&channel_row(ctx, &id)?))
 }
 
@@ -500,9 +497,10 @@ fn archive_channel(ctx: &Ctx, params: Value) -> R {
         return Err(fail("chat_channel_name_taken"));
     }
     let at = now();
-    batch(
+    change_channel(
         ctx,
-        vec![stmt("UPDATE channels SET archived_at = ?, updated_at = ? WHERE id = ?", json!([if archived { json!(at) } else { Value::Null }, at, id]))],
+        &id,
+        stmt("UPDATE channels SET archived_at = ?, updated_at = ? WHERE id = ?", json!([if archived { json!(at) } else { Value::Null }, at, id])),
     )?;
     log_activity(ctx, format!("{} channel #{name}", if archived { "Archived" } else { "Restored" }));
     Ok(channel_json(&channel_row(ctx, &id)?))
@@ -700,9 +698,9 @@ fn search(ctx: &Ctx, params: Value) -> R {
     let pattern = format!("%{}%", text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
     let rows = query(
         ctx,
-        "SELECT m.* FROM messages m JOIN channels c ON c.id = m.channel_id \
+        &format!("SELECT m.* FROM messages m JOIN {CHANNELS} c ON c.id = m.channel_id \
          WHERE m.deleted_at IS NULL AND m.body LIKE ?1 ESCAPE '\\' AND (?2 IS NULL OR m.channel_id = ?2) AND (?4 IS NULL OR m.author_id = ?4) \
-         ORDER BY m.created_at DESC, m.id DESC LIMIT ?3",
+         ORDER BY m.created_at DESC, m.id DESC LIMIT ?3"),
         json!([pattern, channel_id, limit, author_id]),
     )?;
     let me = me(&o)?;

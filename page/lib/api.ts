@@ -3,6 +3,8 @@
 export interface ChatCtx {
   resourceId?: string;
   tabPath?: string;
+  /** What this account may do here; read it each time the page draws. An older RightPlace has none. */
+  readonly resource?: { readonly access: "read" | "write"; readonly shared: boolean };
   methods?: Record<string, (params?: unknown) => Promise<unknown>>;
   sdk?: {
     dataChanges?: { subscribe(listener: () => void): Promise<() => void> };
@@ -84,11 +86,9 @@ export interface Message {
   attachments: Attachment[];
 }
 
-/** The name the person at this device writes under (see backend `me`): their
- *  profile's, once the page has read it. */
-let ownName = "You";
-export function setOwnName(name: string): void {
-  ownName = name;
+/** This account may read this chat and not write in it (a Viewer of a shared chat). */
+export function readsOnly(ctx: ChatCtx): boolean {
+  return ctx.resource?.access === "read";
 }
 
 export function errorCode(error: unknown): string {
@@ -108,6 +108,7 @@ const MESSAGES: Record<string, string> = {
   chat_too_many_files: "A message can carry up to 10 files.",
   chat_folder_missing: "This chat has no folder on this device yet.",
   chat_channel_archived: "This channel is archived.",
+  resource_read_only: "You can read this chat, not write in it.",
   chat_not_author: "You can change only messages you wrote.",
 };
 
@@ -121,7 +122,7 @@ export function api(ctx: ChatCtx) {
   const call = async <T>(verb: string, params: Record<string, unknown> = {}): Promise<T> => {
     const fn = ctx.methods?.[`@rightplace/chat.${verb}`];
     if (typeof fn !== "function") throw new Error(`Chat method ${verb} is not available`);
-    return (await fn({ resourceId: ctx.resourceId, author: ownName, authorKind: "user", ...params })) as T;
+    return (await fn({ resourceId: ctx.resourceId, ...params })) as T;
   };
   return {
     bootstrap: () => call<{ me: Person; name: string; channels: Channel[]; people: Member[] }>("bootstrap"),
