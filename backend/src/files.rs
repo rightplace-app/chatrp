@@ -21,6 +21,11 @@ const MAX_UPLOAD_BASE64: usize = 8 * 1024 * 1024 * 4 / 3 + 4;
 /// Previews of one answer; past it messages come without them.
 const MAX_PREVIEWS_BYTES: usize = 8 * 1024 * 1024;
 
+/// A picture small enough, inside the row, and never an address to load.
+fn is_preview(text: &str) -> bool {
+    text.len() <= MAX_PREVIEW_BYTES && text.starts_with("data:image/jpeg;base64,")
+}
+
 /// The chat's folder as the Resource stores it: relative to its project. The
 /// `project.*` operations take and give such paths; the absolute one is known to
 /// the page (`ctx.sdk.fileUrls.base`).
@@ -152,7 +157,7 @@ pub fn rows_for(ctx: &Ctx, resource: &Value, o: &Obj, message_id: &str, at: i64)
         let name: String = req_str(item, "name")?.chars().filter(|c| !c.is_control()).take(255).collect();
         let mime = opt_str(item, "mime")?.filter(|m| !m.is_empty() && m.len() <= 127).unwrap_or_else(|| "application/octet-stream".into());
         let preview = opt_str(item, "preview")?;
-        if preview.as_ref().is_some_and(|p| p.len() > MAX_PREVIEW_BYTES || !p.starts_with("data:image/jpeg;base64,")) {
+        if preview.as_ref().is_some_and(|p| !is_preview(p)) {
             return Err(fail("chat_preview_invalid"));
         }
         let id = rp_applet_guest::uuid_v4();
@@ -178,8 +183,10 @@ pub fn by_message(ctx: &Ctx, ids_json: &str) -> Result<std::collections::BTreeMa
         "SELECT * FROM attachments WHERE removed_at IS NULL AND message_id IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, message_id, position",
         json!([ids_json]),
     )? {
-        previews += row["preview"].as_str().map_or(0, str::len);
-        let preview = if previews <= MAX_PREVIEWS_BYTES { row["preview"].clone() } else { Value::Null };
+        // Checked again here: whoever may edit can write the row without this code.
+        let preview = row["preview"].as_str().filter(|p| is_preview(p));
+        previews += preview.map_or(0, str::len);
+        let preview = if previews <= MAX_PREVIEWS_BYTES { json!(preview) } else { Value::Null };
         // Never the reference: it holds the file's key.
         let id = row["id"].as_str().unwrap_or_default();
         let file = here.get(id).cloned().unwrap_or(Value::Null);

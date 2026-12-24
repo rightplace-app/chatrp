@@ -523,3 +523,13 @@ fn whoever_may_only_read_opens_reads_and_downloads() {
     lab.settle(1);
     assert_eq!(lab.stored(), BTreeSet::from(["HIS".to_string()]));
 }
+
+#[test]
+fn a_preview_written_past_this_code_is_not_shown() {
+    let lab = two_accounts();
+    lab.post(1, "his.png", "HIS");
+    for (written, shown) in [("https://example.com/a.jpg", false), ("data:image/svg+xml;base64,AAAA", false), ("data:image/jpeg;base64,AAAA", true)] {
+        lab.0.borrow().chat.execute("UPDATE attachments SET preview = ?", [written]).unwrap();
+        assert_eq!(lab.attachment(0)["preview"].is_string(), shown, "{written}");
+    }
+}
