@@ -4,7 +4,8 @@ import { MessageSquareReply, Pencil, SmilePlus, Trash2 } from "lucide-react";
 import type { ChatCtx, Message } from "../lib/api.js";
 import { agoLabel, timeOf } from "../lib/format.js";
 import { Attachments, type OpenFile } from "./Attachments.js";
-import { Avatar, useShownName } from "./Avatar.js";
+import { useShownName } from "../lib/people.js";
+import { Avatar } from "./Avatar.js";
 import { MessageBox } from "./MessageBox.js";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
@@ -68,7 +69,7 @@ export function MessageItem({ message, showHead, ctx, readOnly, onOpenFile, onOp
       data-rp-source={ctx.resourceId}
       onMouseLeave={() => setPicking(false)}
     >
-      {showHead ? <Avatar person={message.author} /> : <span className="comp-chat__gutter-time">{timeOf(message.createdAt)}</span>}
+      {showHead ? <Avatar ctx={ctx} person={message.author} /> : <span className="comp-chat__gutter-time">{timeOf(message.createdAt)}</span>}
       <div className="comp-chat__message-main">
         {showHead && (
           <div className="comp-chat__message-head">
