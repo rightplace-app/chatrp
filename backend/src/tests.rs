@@ -654,6 +654,27 @@ fn a_stored_file_no_message_names_is_deleted_by_another_device_after_a_day() {
     assert_eq!(lab.state(1), "remote");
 }
 
+/// Core refuses to sync a chat that holds a table `applet.json` neither syncs nor excludes
+/// (`resource_db_undeclared_tables`), so a migration that adds a table must declare it.
+#[test]
+fn every_table_of_a_chat_is_declared_for_sync() {
+    let lab = Lab::new();
+    lab.post(0, "a.txt", "A");
+    let world = lab.0.borrow();
+    let mut found = world.chat.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").unwrap();
+    // Core's own migration ledgers do not count.
+    let tables: Vec<String> =
+        found.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).filter(|t: &String| t != "_resource_sdk_migrations" && t != "_migrations").collect();
+    assert!(tables.iter().any(|t| t == "stored_files") && tables.len() >= 5, "{tables:?}");
+    let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
+    let declared = &manifest["sync"]["databases"].as_array().unwrap().iter().find(|d| d["id"] == "chat").unwrap()["tables"];
+    let listed = |key: &str, name: &str| declared[key].as_array().unwrap().iter().any(|t| t == name);
+    let missing: Vec<&String> = tables.iter().filter(|t| !listed("include", t) && !listed("exclude", t)).collect();
+    assert!(missing.is_empty(), "not declared in applet.json sync.databases: {missing:?}");
+    let loose: Vec<&Value> = declared["include"].as_array().unwrap().iter().filter(|t| declared["policies"][t.as_str().unwrap()]["merge"].is_null()).collect();
+    assert!(loose.is_empty(), "no merge policy in applet.json sync.databases: {loose:?}");
+}
+
 /// A little more than the day of `transfers::UNNAMED_MS`.
 const UNNAMED_FOR_TESTS: i64 = 25 * 60 * 60 * 1000;
 
