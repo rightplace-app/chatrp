@@ -1,6 +1,6 @@
 {
   "appletId": "@rightplace/chat",
-  "current": "0.2.0",
+  "current": "0.3.0",
   "packageId": "rightplace.chat",
   "schema": 1,
   "versions": {
@@ -16,6 +16,19 @@
       "sha256": "bcf4cf730e15c477252950c2cbb7f6ac7af0f9af1fa70fc833f4e91a7b38bc64",
       "signed": true,
       "size": 231198
+    },
+    "0.3.0": {
+      "commit": "83e3aabffc2f311314cc746fc4c92794272bdac4",
+      "crateSet": "1.93.0-4",
+      "file": "0.3.0/rightplace.chat-0.3.0.rpbundle.zip",
+      "kit": {
+        "digest": "f763e3f95561c998073f941acf210c3b982370494f3a76ca77d564249e3ac15c",
+        "version": "0.1.0"
+      },
+      "minHostVersion": "1.0.0-rc.20",
+      "sha256": "3f51efadc0d38b78a61e00fd5dcc8ea83d57b506a5a370cb748458b18d9d93a5",
+      "signed": true,
+      "size": 241304
     }
   }
 }
