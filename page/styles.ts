@@ -79,15 +79,18 @@ const CSS = `
 .comp-chat-image__body { display: flex; align-items: center; justify-content: center; min-height: 0; padding: 12px; }
 .comp-chat-image__img { display: block; max-width: 100%; max-height: calc(90vh - 5rem); border-radius: 6px; object-fit: contain; }
 
+.comp-chat__reactions-shared { margin-top: 4px; }
 .comp-chat__reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .comp-chat__reaction { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid transparent; background: color-mix(in oklch, var(--foreground), transparent 94%); color: inherit; font: inherit; cursor: pointer; }
 .comp-chat__reaction:hover { border-color: color-mix(in oklch, var(--foreground), transparent 75%); }
 .comp-chat__reaction--mine, .comp-chat__reaction--mine:hover { border-color: var(--primary); background: color-mix(in oklch, var(--primary), transparent 88%); }
+.comp-chat__reaction:disabled { cursor: default; }
+.comp-chat__reaction-text { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp-chat__replies { margin: 4px 0 0 -8px; color: var(--primary); }
 .comp-chat__replies-last { font-weight: 400; color: ${MUTED}; }
 .comp-chat__actions { position: absolute; top: -14px; right: 16px; display: flex; opacity: 0; pointer-events: none; gap: 1px; padding: 2px; border-radius: 8px; border: 1px solid ${LINE}; background: var(--card); box-shadow: 0 1px 3px color-mix(in oklch, black, transparent 90%); z-index: 1; }
 /* Hidden, not removed, so the keyboard can reach the buttons. */
-.comp-chat__message:hover .comp-chat__actions, .comp-chat__message:focus-within .comp-chat__actions { opacity: 1; pointer-events: auto; }
+.comp-chat__message:hover .comp-chat__actions, .comp-chat__message:focus-within .comp-chat__actions, .comp-chat__actions--open { opacity: 1; pointer-events: auto; }
 
 .comp-chat__composer { flex-shrink: 0; padding: 0 16px 16px; }
 .comp-chat__composer--read-only { padding-top: 12px; border-top: 1px solid ${LINE}; opacity: 0.7; }

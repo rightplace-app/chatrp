@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { Badge, Button, HeaderTooltip, MarkdownViewer } from "@rightplace/ui";
-import { MessageSquareReply, Pencil, SmilePlus, Trash2 } from "lucide-react";
-import type { ChatCtx, Message } from "../lib/api.js";
+import { MessageSquareReply, Pencil, Trash2 } from "lucide-react";
+import type { ChatCtx, GivenReaction, Message } from "../lib/api.js";
 import { agoLabel, timeOf } from "../lib/format.js";
 import { Attachments, type OpenFile } from "./Attachments.js";
 import { useShownName } from "../lib/people.js";
 import { Avatar } from "./Avatar.js";
 import { MessageBox } from "./MessageBox.js";
-
-const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
+import { ReactButton, Reactions, closesOnLeave } from "./Reactions.js";
 
 /** A line break typed in a message is a line break shown (Markdown joins lines). Code blocks keep theirs. */
 export function withBreaks(text: string): string {
@@ -34,7 +33,8 @@ export interface MessageItemProps {
   readOnly: boolean;
   onOpenFile: OpenFile;
   onOpenLink: (url: string) => void;
-  onReact: (message: Message, emoji: string) => void;
+  /** Gives one, or takes it back (`on` false). */
+  onReact: (message: Message, given: GivenReaction, on: boolean) => void;
   onEdit: (message: Message, body: string) => Promise<void>;
   onDelete: (message: Message) => void;
   /** Absent inside the thread panel. */
@@ -44,7 +44,7 @@ export interface MessageItemProps {
 export function MessageItem({ message, showHead, ctx, readOnly, onOpenFile, onOpenLink, onReact, onEdit, onDelete, onOpenThread }: MessageItemProps) {
   const authorName = useShownName(message.author);
   const [draft, setDraft] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  const [reacting, setReacting] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -60,6 +60,9 @@ export function MessageItem({ message, showHead, ctx, readOnly, onOpenFile, onOp
     }
   };
 
+  const acts = !readOnly && draft === null && !message.deleted;
+  const react = (given: GivenReaction, on: boolean) => onReact(message, given, on);
+
   return (
     <div
       className={`comp-chat__message${showHead ? " comp-chat__message--first" : ""}`}
@@ -67,7 +70,7 @@ export function MessageItem({ message, showHead, ctx, readOnly, onOpenFile, onOp
       data-rp-type="rightplace.chat.message"
       data-rp-label={`${authorName}: ${message.body.slice(0, 80) || message.attachments.map((a) => a.name).join(", ")}`}
       data-rp-source={ctx.resourceId}
-      onMouseLeave={() => setPicking(false)}
+      onMouseLeave={closesOnLeave ? () => setReacting(false) : undefined}
     >
       {showHead ? <Avatar ctx={ctx} person={message.author} /> : <span className="comp-chat__gutter-time">{timeOf(message.createdAt)}</span>}
       <div className="comp-chat__message-main">
@@ -108,24 +111,7 @@ export function MessageItem({ message, showHead, ctx, readOnly, onOpenFile, onOp
             {!showHead && message.editedAt != null && <span className="comp-chat__edited">edited</span>}
           </>
         )}
-        {message.reactions.length > 0 && (
-          <div className="comp-chat__reactions">
-            {message.reactions.map((r) => (
-              <button
-                key={r.emoji}
-                type="button"
-                className={`comp-chat__reaction${r.mine ? " comp-chat__reaction--mine" : ""}`}
-                title={r.names.join(", ")}
-                aria-pressed={r.mine}
-                aria-label={`${r.emoji} ${r.count}`}
-                disabled={readOnly}
-                onClick={() => onReact(message, r.emoji)}
-              >
-                {r.emoji} <span>{r.count}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <Reactions ctx={ctx} reactions={message.reactions} onReact={readOnly || message.deleted ? undefined : react} onEditText={acts ? () => setReacting(true) : undefined} />
         {onOpenThread && message.replyCount > 0 && (
           <Button variant="ghost" className="comp-chat__replies" onClick={() => onOpenThread(message)}>
             <MessageSquareReply />
@@ -134,51 +120,28 @@ export function MessageItem({ message, showHead, ctx, readOnly, onOpenFile, onOp
           </Button>
         )}
       </div>
-      {!readOnly && draft === null && !message.deleted && (
-        <div className="comp-chat__actions" role="toolbar" aria-label="Message actions">
-          {picking ? (
-            QUICK.map((emoji) => (
-              <Button
-                key={emoji}
-                variant="ghost"
-                size="icon"
-                aria-label={`React with ${emoji}`}
-                onClick={() => {
-                  setPicking(false);
-                  onReact(message, emoji);
-                }}
-              >
-                {emoji}
+      {acts && (
+        <div className={`comp-chat__actions${reacting ? " comp-chat__actions--open" : ""}`} role="toolbar" aria-label="Message actions">
+          <ReactButton reactions={message.reactions} open={reacting} onOpen={setReacting} onReact={react} />
+          {onOpenThread && (
+            <HeaderTooltip label="Reply in thread" placement="above">
+              <Button variant="ghost" size="icon" aria-label="Reply in thread" onClick={() => onOpenThread(message)}>
+                <MessageSquareReply />
               </Button>
-            ))
-          ) : (
+            </HeaderTooltip>
+          )}
+          {message.mine && (
             <>
-              <HeaderTooltip label="Add reaction" placement="above">
-                <Button variant="ghost" size="icon" aria-label="Add reaction" onClick={() => setPicking(true)}>
-                  <SmilePlus />
+              <HeaderTooltip label="Edit" placement="above">
+                <Button variant="ghost" size="icon" aria-label="Edit message" onClick={() => { setReacting(false); setDraft(message.body); }}>
+                  <Pencil />
                 </Button>
               </HeaderTooltip>
-              {onOpenThread && (
-                <HeaderTooltip label="Reply in thread" placement="above">
-                  <Button variant="ghost" size="icon" aria-label="Reply in thread" onClick={() => onOpenThread(message)}>
-                    <MessageSquareReply />
-                  </Button>
-                </HeaderTooltip>
-              )}
-              {message.mine && (
-                <>
-                  <HeaderTooltip label="Edit" placement="above">
-                    <Button variant="ghost" size="icon" aria-label="Edit message" onClick={() => setDraft(message.body)}>
-                      <Pencil />
-                    </Button>
-                  </HeaderTooltip>
-                  <HeaderTooltip label="Delete" placement="above">
-                    <Button variant="ghost" size="icon" aria-label="Delete message" onClick={() => onDelete(message)}>
-                      <Trash2 />
-                    </Button>
-                  </HeaderTooltip>
-                </>
-              )}
+              <HeaderTooltip label="Delete" placement="above">
+                <Button variant="ghost" size="icon" aria-label="Delete message" onClick={() => onDelete(message)}>
+                  <Trash2 />
+                </Button>
+              </HeaderTooltip>
             </>
           )}
         </div>

@@ -51,12 +51,17 @@ export interface Channel {
   createdAt: number;
 }
 
+/** An emoji with everybody who gave it, or the text of one person. */
 export interface Reaction {
-  emoji: string;
-  count: number;
+  emoji?: string;
+  count?: number;
+  text?: string;
+  /** When the text was given. */
+  at?: number;
   mine: boolean;
-  names: string[];
+  people: { id: string; name: string }[];
 }
+export type GivenReaction = { emoji: string } | { text: string };
 
 export interface Attachment {
   id: string;
@@ -126,6 +131,9 @@ const MESSAGES: Record<string, string> = {
   chat_channel_name_invalid: "Enter a channel name of up to 80 characters.",
   chat_topic_too_long: "The topic can be up to 250 characters.",
   chat_message_too_long: "The message is too long. Shorten it and send again.",
+  chat_message_deleted: "This message was deleted.",
+  chat_reaction_emoji: "React with one emoji, or with a few words.",
+  chat_reaction_text: "A reaction can be up to 256 characters.",
   chat_message_empty: "Type a message first.",
   chat_file_too_large: "A pasted or uploaded file can be up to 8 MB. Use the paper clip for a larger one.",
   chat_file_empty: "The file is empty.",
@@ -182,7 +190,7 @@ export function api(ctx: ChatCtx) {
     attachmentPath: (attachmentId: string) => call<{ path: string; name: string }>("attachmentPath", { attachmentId }),
     editMessage: (messageId: string, body: string) => call<Message>("editMessage", { messageId, body }),
     deleteMessage: (messageId: string) => call<{ ok: boolean }>("deleteMessage", { messageId }),
-    toggleReaction: (messageId: string, emoji: string) => call<Message>("toggleReaction", { messageId, emoji }),
+    react: (messageId: string, given: GivenReaction, on: boolean) => call<Message>("toggleReaction", { messageId, ...given, on }),
     markRead: (channelId: string) => call<{ ok: boolean }>("markRead", { channelId }),
     messagesBy: (authorId: string) => call<{ messages: Message[] }>("search", { authorId, limit: 100 }),
   };

@@ -34,7 +34,9 @@ export const PeopleContext = createContext<PeopleHere>([]);
 
 /** What somebody is called now; for whoever left, what they were called when they wrote. */
 export function useShownName(person: Person): string {
-  const people = useContext(PeopleContext);
+  return shownName(useContext(PeopleContext), person);
+}
+export function shownName(people: PeopleHere, person: { id: string; name: string }): string {
   return people.find((one) => one.accountId === person.id)?.name || person.name;
 }
 

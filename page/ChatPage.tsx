@@ -13,7 +13,7 @@ import {
 } from "@rightplace/ui";
 import { Bot, Ellipsis, Hash, Plus, User, X } from "lucide-react";
 import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
-import { api as makeApi, errorText, readsOnly, type Attachment, type Channel, type ChatCtx, type Message } from "./lib/api.js";
+import { api as makeApi, errorText, readsOnly, type Attachment, type Channel, type ChatCtx, type GivenReaction, type Message } from "./lib/api.js";
 import { absolutePath, isImage } from "./lib/files.js";
 import { useTransfers } from "./lib/useTransfers.js";
 import { useTyping } from "./lib/useTyping.js";
@@ -182,8 +182,8 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
   }, [api, activeId, unread, latest.data]);
 
   const onReact = useCallback(
-    (message: Message, emoji: string) => {
-      api.toggleReaction(message.id, emoji).catch((err) => toast({ title: "Could not react", message: errorText(err), severity: "error" }));
+    (message: Message, given: GivenReaction, on: boolean) => {
+      api.react(message.id, given, on).catch((err) => toast({ title: "Could not react", message: errorText(err), severity: "error" }));
     },
     [api, toast],
   );

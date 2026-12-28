@@ -5,7 +5,7 @@ import type { Api, ChatCtx, Message, StagedFile } from "../lib/api.js";
 import { useLive } from "../lib/useLive.js";
 import { Composer } from "./Composer.js";
 import type { OpenFile } from "./Attachments.js";
-import { MessageItem, continues } from "./MessageItem.js";
+import { MessageItem, continues, type MessageItemProps } from "./MessageItem.js";
 import { TypingLine } from "./TypingLine.js";
 import type { Typer } from "../lib/typing.js";
 
@@ -24,7 +24,7 @@ export interface ThreadPanelProps {
   typers: readonly Typer[];
   onKey: (empty: boolean) => void;
   onSent: (id: string | null) => void;
-  onReact: (message: Message, emoji: string) => void;
+  onReact: MessageItemProps["onReact"];
   onEdit: (message: Message, body: string) => Promise<void>;
   onDelete: (message: Message) => void;
 }

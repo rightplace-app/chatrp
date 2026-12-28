@@ -542,7 +542,7 @@
       "category": "messages",
       "permission": "resourceDb:write",
       "defaultEnabled": true,
-      "description": "Add or remove your emoji reaction on a message.",
+      "description": "Add or remove your reaction on a message: one emoji, or a text of up to 256 characters. One text for each person.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -555,10 +555,17 @@
           },
           "emoji": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "One emoji. Give this or text."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A few words, shown as a bubble. Another text of yours replaces it."
           },
           "on": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "true gives it, false takes it back. Left out: the other of the two."
           },
           "author": {
             "type": "string",
@@ -566,8 +573,7 @@
           }
         },
         "required": [
-          "messageId",
-          "emoji"
+          "messageId"
         ],
         "additionalProperties": false
       },

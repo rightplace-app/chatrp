@@ -483,8 +483,8 @@ fn two_people_write_in_one_chat_as_themselves() {
     let people = lab.on(1, "bootstrap", json!({})).unwrap()["people"].clone();
     assert_eq!(people.as_array().unwrap().iter().map(|p| (p["name"].clone(), p["isMe"].clone())).collect::<Vec<_>>(), [(json!("Ben"), json!(true)), (json!("Ann"), json!(false))]);
     // Both may react with the same emoji.
-    lab.on(0, "toggleReaction", json!({ "messageId": hers["id"], "emoji": "ok" })).unwrap();
-    let both = lab.on(1, "toggleReaction", json!({ "messageId": hers["id"], "emoji": "ok" })).unwrap();
+    lab.on(0, "toggleReaction", json!({ "messageId": hers["id"], "emoji": "👍" })).unwrap();
+    let both = lab.on(1, "toggleReaction", json!({ "messageId": hers["id"], "emoji": "👍" })).unwrap();
     assert_eq!(both["reactions"][0]["count"], 2);
 }
 
@@ -707,8 +707,8 @@ fn what_the_others_wait_for_goes_at_once_and_an_older_core_still_takes_it() {
     let post = |body: &str| lab.on(0, "postMessage", json!({ "channelId": "general", "body": body })).unwrap()["id"].clone();
     let id = post("one");
     lab.on(0, "editMessage", json!({ "messageId": id, "body": "two" })).unwrap();
-    lab.on(1, "toggleReaction", json!({ "messageId": id, "emoji": "x" })).unwrap();
-    lab.on(1, "toggleReaction", json!({ "messageId": id, "emoji": "x" })).unwrap();
+    lab.on(1, "toggleReaction", json!({ "messageId": id, "emoji": "✅" })).unwrap();
+    lab.on(1, "toggleReaction", json!({ "messageId": id, "emoji": "✅" })).unwrap();
     lab.on(0, "deleteMessage", json!({ "messageId": id })).unwrap();
     assert_eq!(lab.0.borrow().awaited, ["INSERT INTO messages", "UPDATE messages SET", "INSERT OR IGNORE", "DELETE FROM reactions", "UPDATE messages SET"]);
     // Not what nobody looks at.
@@ -747,4 +747,54 @@ fn an_answer_stands_below_its_question_although_the_clocks_differ() {
     assert_eq!(unread(), 2);
     read();
     assert_eq!(unread(), 1);
+}
+
+#[test]
+fn a_reaction_is_an_emoji_or_one_short_text_of_each_person() {
+    let lab = two_accounts();
+    let id = lab.on(0, "postMessage", json!({ "channelId": "general", "body": "hello" })).unwrap()["id"].clone();
+    let react = |device: usize, mut given: Value| {
+        given["messageId"] = id.clone();
+        lab.on(device, "toggleReaction", given)
+    };
+    for emoji in ["👍", "❤️", "1️⃣", "🇰🇷", "⁉️", "👍🏽", "👩‍💻", "❤\u{FE0E}", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"] {
+        react(0, json!({ "emoji": emoji, "on": true })).unwrap();
+        let after = react(0, json!({ "emoji": emoji, "on": false })).unwrap();
+        assert_eq!(after["reactions"], json!([]), "{emoji}");
+    }
+    for wrong in ["ok", "1", "", "👍 yes", "👍👍", "🇰🇷🇰🇷"] {
+        assert_eq!(react(0, json!({ "emoji": wrong })).unwrap_err().code.as_deref(), Some("chat_reaction_emoji"), "{wrong}");
+    }
+    assert_eq!(react(0, json!({ "text": " \n" })).unwrap_err().code.as_deref(), Some("chat_reaction_text"));
+    assert_eq!(react(0, json!({ "text": "가".repeat(257) })).unwrap_err().code.as_deref(), Some("chat_reaction_text"));
+    assert!(react(0, json!({ "text": "a", "emoji": "👍" })).is_err());
+    react(0, json!({ "text": "가".repeat(256), "on": true })).unwrap();
+
+    // Another text replaces the one before; the emoji stay, and come first.
+    react(0, json!({ "text": "Looking  at\nit", "on": true })).unwrap();
+    react(1, json!({ "text": "Looking at it", "on": true })).unwrap();
+    react(1, json!({ "emoji": "👍", "on": true })).unwrap();
+    let seen = react(0, json!({ "emoji": "👍", "on": true })).unwrap()["reactions"].clone();
+    let short: Vec<Value> = seen.as_array().unwrap().iter().map(|r| json!([r["emoji"], r["text"], r["count"], r["mine"], r["people"].as_array().unwrap().len()])).collect();
+    assert_eq!(json!(short), json!([["👍", null, 2, true, 2], [null, "Looking at it", null, true, 1], [null, "Looking at it", null, false, 1]]));
+    // Given again it stays, and one is taken back without the other's.
+    react(0, json!({ "text": "Looking at it", "on": true })).unwrap();
+    let left = react(0, json!({ "text": "Looking at it", "on": false })).unwrap()["reactions"].clone();
+    assert_eq!((left.as_array().unwrap().len(), left[1]["people"][0]["id"].clone()), (2, json!("acc-2")));
+
+    // Written on two computers at the same moment: the later one stands. What an earlier Chat took as an emoji shows, and goes.
+    for (text, at) in [("first", 1), ("second", 2)] {
+        lab.0.borrow().chat.execute("INSERT INTO reactions VALUES (?, ?, 'acc-1', 'Ann', ?)", (id.as_str().unwrap(), text, at)).unwrap();
+    }
+    let both = react(1, json!({ "emoji": "👍", "on": false })).unwrap()["reactions"].clone();
+    assert_eq!(both.as_array().unwrap().iter().filter(|r| r["people"][0]["id"] == "acc-1" && r["text"].is_string()).map(|r| r["text"].clone()).collect::<Vec<_>>(), [json!("second")]);
+    // The one that does not show can be given again, and taking the text back leaves none of them.
+    let texts = |seen: Value| seen["reactions"].as_array().unwrap().iter().filter(|r| r["people"][0]["id"] == "acc-1" && r["text"].is_string()).map(|r| r["text"].clone()).collect::<Vec<_>>();
+    assert_eq!(texts(react(0, json!({ "text": "first", "on": true })).unwrap()), [json!("first")]);
+    lab.0.borrow().chat.execute("INSERT INTO reactions VALUES (?, 'older', 'acc-1', 'Ann', 1)", [id.as_str().unwrap()]).unwrap();
+    assert_eq!(texts(react(0, json!({ "text": "first", "on": false })).unwrap()), Vec::<Value>::new());
+    // Several emoji are a text, and replace the one before.
+    react(0, json!({ "text": "ship it", "on": true })).unwrap();
+    assert_eq!(texts(react(0, json!({ "text": "🎉🎉🎉" })).unwrap()), [json!("🎉🎉🎉")]);
+    assert_eq!(texts(react(0, json!({ "text": "🎉🎉🎉" })).unwrap()), Vec::<Value>::new());
 }

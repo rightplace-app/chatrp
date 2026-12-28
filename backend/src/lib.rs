@@ -36,13 +36,14 @@ const CHANNELS: &str = "(SELECT id, name, topic, created_by, created_by_name, cr
 const MAX_BODY_BYTES: usize = 8 * 1024;
 const MAX_NAME_CHARS: usize = 80;
 const MAX_TOPIC_CHARS: usize = 250;
-const MAX_EMOJI_BYTES: usize = 64;
 const PAGE_DEFAULT: i64 = 50;
 const PAGE_MAX: i64 = 200;
 
 mod files;
+mod reactions;
 mod transfers;
 use files::{attachment_path, discard_file, file_info, files_folder, upload_file};
+use reactions::toggle_reaction;
 use transfers::{cancel_download, carry_files, download_attachment, sync_files};
 
 rp_applet_guest::methods! {
@@ -396,20 +397,7 @@ fn shape_messages(ctx: &Ctx, me: &Me, rows: Vec<Value>) -> Result<Vec<Value>, Me
             replies.insert(id.to_owned(), json!({ "n": row["n"], "lastAt": row["last_at"] }));
         }
     }
-    let mut reactions: std::collections::BTreeMap<String, Vec<Value>> = Default::default();
-    for row in query(
-        ctx,
-        "SELECT message_id, emoji, COUNT(*) AS n, MIN(created_at) AS first_at, \
-           MAX(CASE WHEN author_id = ?1 THEN 1 ELSE 0 END) AS mine, json_group_array(author_name) AS names \
-         FROM reactions WHERE message_id IN (SELECT value FROM json_each(?2)) \
-         GROUP BY message_id, emoji ORDER BY first_at, emoji",
-        json!([me.id, ids_json]),
-    )? {
-        let names: Value = row["names"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| json!([]));
-        reactions.entry(row["message_id"].as_str().unwrap_or_default().to_owned()).or_default().push(json!({
-            "emoji": row["emoji"], "count": row["n"], "mine": row["mine"] == json!(1), "names": names,
-        }));
-    }
+    let mut reactions = reactions::by_message(ctx, me, &ids_json)?;
     let mut attachments = files::by_message(ctx, &ids_json)?;
     Ok(rows
         .iter()
@@ -681,35 +669,6 @@ fn delete_message(ctx: &Ctx, params: Value) -> R {
         transfers::carry(ctx);
     }
     Ok(json!({ "ok": true, "messageId": id }))
-}
-
-fn toggle_reaction(ctx: &Ctx, params: Value) -> R {
-    let o = object(&params)?;
-    open(ctx, &o)?;
-    let id = req_str(&o, "messageId")?;
-    let emoji = req_str(&o, "emoji")?.trim().to_owned();
-    if emoji.is_empty() || emoji.len() > MAX_EMOJI_BYTES {
-        return Err(invalid());
-    }
-    let row = message_row(ctx, &id)?;
-    if !row["deleted_at"].is_null() {
-        return Err(fail("chat_message_deleted"));
-    }
-    let me = me(&o)?;
-    let has = !query(ctx, "SELECT 1 AS x FROM reactions WHERE message_id = ? AND emoji = ? AND author_id = ?", json!([id, emoji, me.id]))?.is_empty();
-    let on = opt_bool(&o, "on")?.unwrap_or(!has);
-    if on && !has {
-        batch_awaited(
-            ctx,
-            vec![stmt(
-                "INSERT OR IGNORE INTO reactions (message_id, emoji, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?)",
-                json!([id, emoji, me.id, me.name, now()]),
-            )],
-        )?;
-    } else if !on && has {
-        batch_awaited(ctx, vec![stmt("DELETE FROM reactions WHERE message_id = ? AND emoji = ? AND author_id = ?", json!([id, emoji, me.id]))])?;
-    }
-    one_message(ctx, &me, &id)
 }
 
 fn mark_read(ctx: &Ctx, params: Value) -> R {
