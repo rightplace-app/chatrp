@@ -35,7 +35,7 @@ const CSS = `
 .comp-chat__message--first { padding-top: 8px; }
 .comp-chat__message:hover, .comp-chat__message:focus-within { background: ${HOVER}; }
 .comp-chat__avatar { margin-top: 2px; }
-.comp-chat__avatar--agent { width: 32px; height: 32px; flex-shrink: 0; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: color-mix(in oklch, var(--foreground), transparent 90%); }
+.comp-chat__avatar--agent { width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: color-mix(in oklch, var(--foreground), transparent 90%); }
 .comp-chat__gutter-time { width: 32px; flex-shrink: 0; overflow: visible; white-space: nowrap; text-align: right; font-size: 10px; line-height: 20px; color: ${MUTED}; visibility: hidden; direction: rtl; }
 .comp-chat__message:hover .comp-chat__gutter-time { visibility: visible; }
 .comp-chat__message-main { flex: 1; min-width: 0; }
