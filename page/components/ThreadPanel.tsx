@@ -41,6 +41,12 @@ export function ThreadPanel({ ctx, api, readOnly, rootId, channelName, onClose, 
     const el = list.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [count, rootId]);
+  // A reaction or an edit makes the last reply longer: it stays in view for a reader who is at the end.
+  const atBottom = useRef(true);
+  useEffect(() => {
+    const el = list.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [data]);
 
   return (
     <aside className="comp-chat__thread" aria-label="Thread">
@@ -52,7 +58,14 @@ export function ThreadPanel({ ctx, api, readOnly, rootId, channelName, onClose, 
           <X />
         </Button>
       </div>
-      <div className="comp-chat__timeline" ref={list}>
+      <div
+        className="comp-chat__timeline"
+        ref={list}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
         {loading && !data && <div className="comp-chat__empty">Loading thread…</div>}
         {error != null && !data && <div className="comp-chat__empty">The thread could not be loaded.</div>}
         {data && (

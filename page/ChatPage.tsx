@@ -150,17 +150,17 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
     }
   };
 
-  // Keep the newest message in view unless the reader scrolled up.
+  // Keep the newest message in view unless the reader scrolled up. Not only a new
+  // message makes the list longer: a reaction or an edit of the last one does too.
   const timeline = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  const lastId = messages[messages.length - 1]?.id;
   useEffect(() => {
     atBottom.current = true;
   }, [activeId]);
   useEffect(() => {
     const el = timeline.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [lastId, activeId, latest.loading]);
+  }, [latest.data, activeId, latest.loading]);
 
   // The composer grows with its text and files, which shortens the timeline.
   const showsChannel = !!activeId && !personId;
