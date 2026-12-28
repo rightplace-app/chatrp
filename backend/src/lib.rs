@@ -187,17 +187,16 @@ fn batch_awaited(ctx: &Ctx, statements: Vec<Value>) -> Result<(), MethodError> {
     }
 }
 
-/// The newest time a message of the channel carries, or 0.
+/// The newest time a message of the channel carries, or 0. One written by a
+/// clock that is far ahead is left out: neither an answer nor a read mark follows it.
 fn newest_in(ctx: &Ctx, channel_id: &str) -> Result<i64, MethodError> {
-    Ok(query(ctx, "SELECT MAX(created_at) AS at FROM messages WHERE channel_id = ?", json!([channel_id]))?.first().and_then(|row| row["at"].as_i64()).unwrap_or(0))
+    Ok(query(ctx, "SELECT MAX(created_at) AS at FROM messages WHERE channel_id = ? AND created_at <= ?", json!([channel_id, now() + CLOCKS_APART_MS]))?.first().and_then(|row| row["at"].as_i64()).unwrap_or(0))
 }
 
 /// When a new message was written: now, but after everything its writer could
-/// see, also when this computer's clock is a little behind another's. A clock
-/// that is far ahead is not followed.
+/// see (`newest_in`), also when this computer's clock is a little behind another's.
 fn time_after(newest: i64) -> i64 {
-    let at = now();
-    if newest >= at && newest - at <= CLOCKS_APART_MS { newest + 1 } else { at }
+    now().max(newest + 1)
 }
 
 fn batch(ctx: &Ctx, statements: Vec<Value>) -> Result<(), MethodError> {
@@ -718,7 +717,7 @@ fn mark_read(ctx: &Ctx, params: Value) -> R {
     open(ctx, &o)?;
     let channel_id = req_str(&o, "channelId")?;
     channel_row(ctx, &channel_id)?;
-    // Everything there is, also what a computer whose clock is ahead has written.
+    // Everything there is, also what a computer whose clock is a little ahead has written.
     let at = match opt_i64(&o, "readAt")? {
         Some(at) => at,
         None => now().max(newest_in(ctx, &channel_id)?),

@@ -34,6 +34,8 @@ export function ThreadPanel({ ctx, api, readOnly, rootId, channelName, onClose, 
   const { data, error, loading, reload } = useLive(ctx, read);
   const list = useRef<HTMLDivElement>(null);
   const count = data?.replies.length ?? 0;
+  // A reply that is here ends its own dots.
+  const typing = useMemo(() => typers.filter((typer) => !data?.replies.some((reply) => reply.id === typer.sent)), [typers, data]);
 
   useEffect(() => {
     const el = list.current;
@@ -93,7 +95,7 @@ export function ThreadPanel({ ctx, api, readOnly, rootId, channelName, onClose, 
           await reload();
         }}
       />
-      <TypingLine typers={typers} />
+      <TypingLine typers={typing} />
     </aside>
   );
 }

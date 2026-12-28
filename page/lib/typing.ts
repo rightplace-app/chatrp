@@ -33,6 +33,8 @@ export interface Typer {
   name: string;
   channelId: string;
   threadId: string | null;
+  /** The message they have just sent, still on its way. */
+  sent: string | null;
 }
 
 /** Without a key this long, somebody has stopped typing. */
@@ -125,6 +127,7 @@ export function typersOf(
       name: person.name || "Somebody",
       channelId: typing.c,
       threadId: typing.t,
+      sent: typing.m,
     });
   }
   for (const id of since.keys()) if (!present.has(id)) since.delete(id);

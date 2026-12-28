@@ -723,20 +723,28 @@ fn what_the_others_wait_for_goes_at_once_and_an_older_core_still_takes_it() {
 
 #[test]
 fn an_answer_stands_below_its_question_although_the_clocks_differ() {
-    let lab = Lab::new();
+    let lab = two_accounts();
     let post = |device: usize, body: &str| lab.on(device, "postMessage", json!({ "channelId": "general", "body": body })).unwrap();
     let bodies = || lab.on(0, "listMessages", json!({ "channelId": "general" })).unwrap()["messages"].as_array().unwrap().iter().map(|m| m["body"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
     let shift = |id: &Value, ms: i64| { lab.0.borrow().chat.execute("UPDATE messages SET created_at = created_at + ? WHERE id = ?", rusqlite::params![ms, id.as_str().unwrap()]).unwrap(); };
+    let unread = || lab.on(1, "bootstrap", json!({})).unwrap()["channels"][0]["unread"].clone();
+    let read = || lab.on(1, "markRead", json!({ "channelId": "general" })).unwrap();
+    // A clock an hour ahead is not followed, and hides nobody else's question.
+    let ahead = post(0, "ahead")["id"].clone();
+    shift(&ahead, 3_600_000);
     // The asker's clock is a minute ahead.
     let question = post(0, "question")["id"].clone();
     shift(&question, 60_000);
-    let answer = post(1, "answer");
-    assert_eq!(bodies(), ["question", "answer"]);
-    // Whoever has read it has read it, whatever its time says.
-    lab.on(1, "markRead", json!({ "channelId": "general" })).unwrap();
-    assert_eq!(lab.on(1, "bootstrap", json!({})).unwrap()["channels"][0]["unread"], 0);
-    // A clock that is an hour ahead is not followed.
-    shift(&answer["id"], 3_600_000);
-    let at = post(1, "later")["createdAt"].as_i64().unwrap();
-    assert!((at - now()).abs() < 5_000, "{}", at - now());
+    // Whoever has read it has read it, whatever its time says; only the far one is still counted.
+    assert_eq!(unread(), 2);
+    read();
+    assert_eq!(unread(), 1);
+    let at = post(1, "answer")["createdAt"].as_i64().unwrap();
+    assert!((at - now() - 60_000).abs() < 5_000, "{}", at - now());
+    assert_eq!(bodies(), ["question", "answer", "ahead"]);
+    // The far one does not mark as read what is written after it.
+    post(0, "later");
+    assert_eq!(unread(), 2);
+    read();
+    assert_eq!(unread(), 1);
 }
