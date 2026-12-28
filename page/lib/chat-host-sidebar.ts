@@ -13,6 +13,9 @@ export interface ChatSidebarInput {
   query: string;
   /** Profile pictures as small data: addresses, by account. */
   pictures?: ReadonlyMap<string, string>;
+  /** Channels somebody types in, and how this RightPlace can show it. */
+  typing?: ReadonlySet<string>;
+  typingAs?: "typing" | "shimmer" | null;
   /** Nothing here makes or changes a channel. */
   readOnly?: boolean;
 }
@@ -25,6 +28,12 @@ export function targetOf(rowId: string): SidebarTarget | null {
   const at = rowId.indexOf(":");
   const kind = rowId.slice(0, at);
   return kind === "channel" || kind === "person" ? { kind, id: rowId.slice(at + 1) } : null;
+}
+
+/** The row flag for typing that this RightPlace draws: its own dots, or the older shimmer. */
+export function typingFlag(features: readonly string[] | undefined): "typing" | "shimmer" | null {
+  if (features?.includes("itemTyping")) return "typing";
+  return features?.includes("itemShimmer") ? "shimmer" : null;
 }
 
 export function personLabel(person: Member): string {
@@ -42,12 +51,14 @@ export function filterChat(channels: Channel[], people: Member[], query: string)
 }
 
 export function buildChatSidebarModel(input: ChatSidebarInput): SidebarModel {
-  const { title, channels, people, activeChannelId, activePersonId, query, pictures, readOnly } = input;
+  const { title, channels, people, activeChannelId, activePersonId, query, pictures, typing, typingAs, readOnly } = input;
   const channelItem = (c: Channel): SidebarItem => ({
     id: channelRow(c.id),
     label: c.name,
     icon: "Hash",
     ...(c.unread > 0 && c.id !== activeChannelId ? { trailing: c.unread > 99 ? "99+" : String(c.unread) } : {}),
+    // An SDK of before has no name for the newer flag.
+    ...((typingAs && typing?.has(c.id) ? { [typingAs]: true } : {}) as Partial<SidebarItem>),
   });
   const personItem = (p: Member): SidebarItem => ({ id: personRow(p.id), label: personLabel(p), icon: p.kind === "user" ? "User" : "Bot", ...(pictures?.has(p.id) ? { iconImage: pictures.get(p.id) } : {}) });
   const found = filterChat(channels, people, query);

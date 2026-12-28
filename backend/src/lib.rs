@@ -21,6 +21,8 @@ const HOME_TYPE: &str = "rightplace.chat.home";
 const CHAT_DB: &str = "chat";
 const DEVICE_DB: &str = "device";
 const SCHEMA: &str = include_str!("schema.sql");
+/// How far apart two computers' clocks may be for the order of messages.
+const CLOCKS_APART_MS: i64 = 2 * 60 * 1000;
 const DEVICE_SCHEMA: &str = "CREATE TABLE read_marks (channel_id TEXT PRIMARY KEY, read_at INTEGER NOT NULL);";
 /// The first channel of every chat home. It is there without a row: opening a
 /// chat writes nothing, so somebody whose copy is still empty does not put a new
@@ -174,6 +176,28 @@ fn stmt(sql: &str, params: Value) -> Value {
 fn batch_in(ctx: &Ctx, database: &str, statements: Vec<Value>) -> Result<(), MethodError> {
     ctx.op("resourceDb.batch", json!({ "database": database, "statements": statements })).map_err(op_err)?;
     Ok(())
+}
+
+/// A write the others in the conversation wait for: Core sends it at once. One
+/// that does not know the word refuses it before it writes anything.
+fn batch_awaited(ctx: &Ctx, statements: Vec<Value>) -> Result<(), MethodError> {
+    match ctx.op("resourceDb.batch", json!({ "database": CHAT_DB, "statements": statements, "awaited": true })) {
+        Err(error) if error.message.contains("does not accept awaited") => batch(ctx, statements),
+        written => written.map(|_| ()).map_err(op_err),
+    }
+}
+
+/// The newest time a message of the channel carries, or 0.
+fn newest_in(ctx: &Ctx, channel_id: &str) -> Result<i64, MethodError> {
+    Ok(query(ctx, "SELECT MAX(created_at) AS at FROM messages WHERE channel_id = ?", json!([channel_id]))?.first().and_then(|row| row["at"].as_i64()).unwrap_or(0))
+}
+
+/// When a new message was written: now, but after everything its writer could
+/// see, also when this computer's clock is a little behind another's. A clock
+/// that is far ahead is not followed.
+fn time_after(newest: i64) -> i64 {
+    let at = now();
+    if newest >= at && newest - at <= CLOCKS_APART_MS { newest + 1 } else { at }
 }
 
 fn batch(ctx: &Ctx, statements: Vec<Value>) -> Result<(), MethodError> {
@@ -589,7 +613,7 @@ fn post_message(ctx: &Ctx, params: Value) -> R {
         }
         return one_message(ctx, &me, &id);
     }
-    let at = now();
+    let at = time_after(newest_in(ctx, &channel_id)?);
     // The message and its files are one write: never one without the other.
     let (mut writes, originals) = files::rows_for(ctx, &resource, &o, &id, at)?;
     transfers::remember_originals(ctx, &originals, at)?;
@@ -600,7 +624,7 @@ fn post_message(ctx: &Ctx, params: Value) -> R {
             json!([id, channel_id, parent_id, me.id, me.name, me.kind, body, at]),
         ),
     );
-    batch(ctx, writes)?;
+    batch_awaited(ctx, writes)?;
     if !originals.is_empty() {
         transfers::carry(ctx);
     }
@@ -630,7 +654,7 @@ fn edit_message(ctx: &Ctx, params: Value) -> R {
     let me = me(&o)?;
     let row = own_message(ctx, &me, &id)?;
     if row["body"] != json!(body) {
-        batch(ctx, vec![stmt("UPDATE messages SET body = ?, edited_at = ? WHERE id = ?", json!([body, now(), id]))])?;
+        batch_awaited(ctx, vec![stmt("UPDATE messages SET body = ?, edited_at = ? WHERE id = ?", json!([body, now(), id]))])?;
     }
     one_message(ctx, &me, &id)
 }
@@ -643,7 +667,7 @@ fn delete_message(ctx: &Ctx, params: Value) -> R {
     let id = req_str(&o, "messageId")?;
     let me = me(&o)?;
     own_message(ctx, &me, &id)?;
-    batch(
+    batch_awaited(
         ctx,
         vec![
             stmt("UPDATE messages SET body = '', deleted_at = ? WHERE id = ?", json!([now(), id])),
@@ -676,7 +700,7 @@ fn toggle_reaction(ctx: &Ctx, params: Value) -> R {
     let has = !query(ctx, "SELECT 1 AS x FROM reactions WHERE message_id = ? AND emoji = ? AND author_id = ?", json!([id, emoji, me.id]))?.is_empty();
     let on = opt_bool(&o, "on")?.unwrap_or(!has);
     if on && !has {
-        batch(
+        batch_awaited(
             ctx,
             vec![stmt(
                 "INSERT OR IGNORE INTO reactions (message_id, emoji, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -684,7 +708,7 @@ fn toggle_reaction(ctx: &Ctx, params: Value) -> R {
             )],
         )?;
     } else if !on && has {
-        batch(ctx, vec![stmt("DELETE FROM reactions WHERE message_id = ? AND emoji = ? AND author_id = ?", json!([id, emoji, me.id]))])?;
+        batch_awaited(ctx, vec![stmt("DELETE FROM reactions WHERE message_id = ? AND emoji = ? AND author_id = ?", json!([id, emoji, me.id]))])?;
     }
     one_message(ctx, &me, &id)
 }
@@ -694,7 +718,11 @@ fn mark_read(ctx: &Ctx, params: Value) -> R {
     open(ctx, &o)?;
     let channel_id = req_str(&o, "channelId")?;
     channel_row(ctx, &channel_id)?;
-    let at = opt_i64(&o, "readAt")?.unwrap_or_else(now);
+    // Everything there is, also what a computer whose clock is ahead has written.
+    let at = match opt_i64(&o, "readAt")? {
+        Some(at) => at,
+        None => now().max(newest_in(ctx, &channel_id)?),
+    };
     set_read(ctx, &channel_id, at)?;
     Ok(json!({ "ok": true, "channelId": channel_id, "readAt": at }))
 }

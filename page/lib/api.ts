@@ -1,14 +1,26 @@
 // Calls to this Applet's own methods and the shapes they return.
 
+import type { AppletViewActivityV1 } from "@rightplace/applet-sdk/v2";
+
 export interface ChatCtx {
   resourceId?: string;
   tabPath?: string;
   /** What this account may do here; read it each time the page draws. An older RightPlace has none. */
   readonly resource?: { readonly access: "read" | "write"; readonly shared: boolean };
+  /** Whether this tab is on screen. */
+  readonly viewActivity?: Pick<AppletViewActivityV1, "getSnapshot" | "subscribe">;
   methods?: Record<string, (params?: unknown) => Promise<unknown>>;
   sdk?: {
     dataChanges?: { subscribe(listener: () => void): Promise<() => void> };
     resourceSync?: { onChanged?: (cb: (e: { revision?: number }) => void) => Promise<(() => void) | undefined> };
+    /** Values that are never stored, between the computers that have this chat open. */
+    ephemeral?: {
+      open<T>(stream: string): Promise<{
+        set(value: T | null): Promise<void>;
+        subscribe(listener: (snapshot: { status: string; peers: { peerId: string; state: T }[] }) => void): () => void;
+        close(): Promise<void>;
+      }>;
+    };
     appletState?: {
       get(args: { scopeKey?: string; resourceId?: string }): Promise<string | null>;
       set(args: { scopeKey?: string; resourceId?: string; value: string }): Promise<unknown>;
@@ -152,11 +164,11 @@ export function api(ctx: ChatCtx) {
     listMessages: (channelId: string, before?: { createdAt: number; id: string }) =>
       call<{ messages: Message[]; hasMore: boolean }>("listMessages", { channelId, ...(before ? { before } : {}) }),
     listThread: (messageId: string) => call<{ root: Message; replies: Message[] }>("listThread", { messageId }),
-    postMessage: (channelId: string, body: string, files: StagedFile[] = [], parentId?: string) =>
+    postMessage: (id: string, channelId: string, body: string, files: StagedFile[] = [], parentId?: string) =>
       call<Message>("postMessage", {
         channelId,
         body,
-        id: crypto.randomUUID(),
+        id,
         ...(parentId ? { parentId } : {}),
         ...(files.length ? { attachments: files.map(({ size: _size, ...file }) => file) } : {}),
       }),

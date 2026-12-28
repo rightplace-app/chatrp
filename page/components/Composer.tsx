@@ -18,7 +18,12 @@ export interface ComposerProps {
   draftKey: string;
   /** Takes files dropped from the desktop anywhere on the page. One composer at a time. */
   takesDrops?: boolean;
-  onSend: (body: string, files: StagedFile[]) => Promise<void>;
+  /** `id` names the message before it is written. */
+  onSend: (body: string, files: StagedFile[], id: string) => Promise<void>;
+  /** A key changed the text; `empty` when none is left. */
+  onKey?: (empty: boolean) => void;
+  /** The message was handed over, or could not be. */
+  onSent?: (id: string | null) => void;
 }
 
 interface Draft {
@@ -29,7 +34,7 @@ interface Draft {
 const drafts = new Map<string, Draft>();
 const EMPTY: Draft = { text: "", files: [] };
 
-export function Composer({ ctx, api, placeholder, disabled, readOnly, draftKey, takesDrops, onSend }: ComposerProps) {
+export function Composer({ ctx, api, placeholder, disabled, readOnly, draftKey, takesDrops, onSend, onKey, onSent }: ComposerProps) {
   const sdk = (ctx as unknown as AppletCtx).sdk;
   const [draft, setDraft] = useState<Draft>(() => drafts.get(draftKey) ?? EMPTY);
   const [sending, setSending] = useState(false);
@@ -121,11 +126,14 @@ export function Composer({ ctx, api, placeholder, disabled, readOnly, draftKey, 
     if (!canSend) return;
     setSending(true);
     setError(null);
+    const id = crypto.randomUUID();
+    onSent?.(id);
     try {
-      await onSend(draft.text.trimEnd(), draft.files);
+      await onSend(draft.text.trimEnd(), draft.files, id);
       change(draftKey, () => EMPTY);
     } catch (err) {
       // The draft stays so nothing typed is lost.
+      onSent?.(null);
       setError(`Could not send: ${errorText(err)}`);
     } finally {
       setSending(false);
@@ -179,7 +187,11 @@ export function Composer({ ctx, api, placeholder, disabled, readOnly, draftKey, 
           <MessageBox
             value={draft.text}
             placeholder={placeholder}
-            onChange={(text) => change(draftKey, (now) => ({ ...now, text }))}
+            onChange={(text) => {
+              // The box also reports text it was given, for example another draft.
+              if (text !== (drafts.get(draftKey) ?? EMPTY).text) onKey?.(!text.trim());
+              change(draftKey, (now) => ({ ...now, text }));
+            }}
             onSubmit={() => void send()}
             onPasteFiles={addBytes}
             focusKey={draftKey}

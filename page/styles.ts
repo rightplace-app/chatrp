@@ -48,6 +48,15 @@ const CSS = `
 .comp-chat__body.comp-markdown-viewer > :last-child { margin-bottom: 0; }
 .comp-chat__body.comp-markdown-viewer p, .comp-chat__body.comp-markdown-viewer li { line-height: 20px; }
 
+.comp-chat__typing { display: flex; align-items: center; gap: 6px; height: 20px; flex-shrink: 0; margin-top: -6px; padding: 0 16px 4px; color: ${MUTED}; }
+.comp-chat__typing-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-chat__dots { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.comp-chat__dots > span { width: 4px; height: 4px; border-radius: 9999px; background: currentColor; animation: comp-chat-typing 1.2s ease-in-out infinite; }
+.comp-chat__dots > span:nth-child(2) { animation-delay: 0.15s; }
+.comp-chat__dots > span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes comp-chat-typing { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .comp-chat__dots > span { animation: none; } }
+
 .comp-chat__attachments { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 0 2px; }
 .comp-chat__images { display: flex; flex-wrap: wrap; gap: 6px; }
 .comp-chat__image { display: flex; align-items: center; justify-content: center; max-width: 100%; padding: 0; overflow: hidden; border: 1px solid ${LINE}; border-radius: 8px; background: color-mix(in oklch, var(--foreground), transparent 96%); color: ${MUTED}; cursor: zoom-in; }

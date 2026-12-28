@@ -24,6 +24,10 @@ struct Device {
 }
 
 struct World {
+    /// The first words of each write the others wait for.
+    awaited: Vec<String>,
+    /// A Core that does not know `awaited`.
+    before_awaited: bool,
     chat: Connection,
     local: [Connection; 2],
     devices: [Device; 2],
@@ -144,6 +148,8 @@ impl Lab {
             database: "rdb-1".into(),
             server: Default::default(),
             made: 0,
+            awaited: vec![],
+            before_awaited: false,
             log: vec![],
         };
         let shared = Rc::new(RefCell::new(world));
@@ -173,7 +179,13 @@ impl Lab {
                 }
                 "resourceSync.status" => Ok(json!({ "enabled": !world.devices[at].local_only })),
                 _ if op.starts_with("attachments.") => attachments(world, op, &p).map_err(failed),
+                // As Core answers a word it does not know: before anything is written.
+                "resourceDb.batch" if world.before_awaited && !p["awaited"].is_null() => Err(("permission_denied".into(), "resourceDb.batch does not accept awaited".into())),
                 "resourceDb.batch" if world.devices[at].reads_only && p["database"] == "chat" => Err(failed("resource_read_only".into())),
+                "resourceDb.batch" if p["awaited"] == true => {
+                    world.awaited.push(p["statements"][0]["sql"].as_str().unwrap().split(' ').take(3).collect::<Vec<_>>().join(" "));
+                    sql(&mut world.chat, op, &p).map_err(|e| failed(e.to_string()))
+                }
                 _ => sql(if p["database"] == "device" { &mut world.local[at] } else { &mut world.chat }, op, &p).map_err(|e| failed(format!("{e}: {}", p["sql"]))),
             }
         });
@@ -687,4 +699,44 @@ fn deleting_a_message_leaves_no_line_in_the_list_of_stored_files() {
     lab.settle(1);
     assert!(lab.stored().is_empty());
     assert_eq!(lab.0.borrow().chat.query_row("SELECT COUNT(*) FROM stored_files", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+#[test]
+fn what_the_others_wait_for_goes_at_once_and_an_older_core_still_takes_it() {
+    let lab = Lab::new();
+    let post = |body: &str| lab.on(0, "postMessage", json!({ "channelId": "general", "body": body })).unwrap()["id"].clone();
+    let id = post("one");
+    lab.on(0, "editMessage", json!({ "messageId": id, "body": "two" })).unwrap();
+    lab.on(1, "toggleReaction", json!({ "messageId": id, "emoji": "x" })).unwrap();
+    lab.on(1, "toggleReaction", json!({ "messageId": id, "emoji": "x" })).unwrap();
+    lab.on(0, "deleteMessage", json!({ "messageId": id })).unwrap();
+    assert_eq!(lab.0.borrow().awaited, ["INSERT INTO messages", "UPDATE messages SET", "INSERT OR IGNORE", "DELETE FROM reactions", "UPDATE messages SET"]);
+    // Not what nobody looks at.
+    lab.on(0, "createChannel", json!({ "name": "plans" })).unwrap();
+    lab.on(1, "markRead", json!({ "channelId": "general" })).unwrap();
+    assert_eq!(lab.0.borrow().awaited.len(), 5);
+    lab.0.borrow_mut().before_awaited = true;
+    post("three");
+    let list = lab.on(1, "listMessages", json!({ "channelId": "general" })).unwrap();
+    assert_eq!(list["messages"].as_array().unwrap().iter().filter(|m| m["body"] == "three").count(), 1);
+}
+
+#[test]
+fn an_answer_stands_below_its_question_although_the_clocks_differ() {
+    let lab = Lab::new();
+    let post = |device: usize, body: &str| lab.on(device, "postMessage", json!({ "channelId": "general", "body": body })).unwrap();
+    let bodies = || lab.on(0, "listMessages", json!({ "channelId": "general" })).unwrap()["messages"].as_array().unwrap().iter().map(|m| m["body"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let shift = |id: &Value, ms: i64| { lab.0.borrow().chat.execute("UPDATE messages SET created_at = created_at + ? WHERE id = ?", rusqlite::params![ms, id.as_str().unwrap()]).unwrap(); };
+    // The asker's clock is a minute ahead.
+    let question = post(0, "question")["id"].clone();
+    shift(&question, 60_000);
+    let answer = post(1, "answer");
+    assert_eq!(bodies(), ["question", "answer"]);
+    // Whoever has read it has read it, whatever its time says.
+    lab.on(1, "markRead", json!({ "channelId": "general" })).unwrap();
+    assert_eq!(lab.on(1, "bootstrap", json!({})).unwrap()["channels"][0]["unread"], 0);
+    // A clock that is an hour ahead is not followed.
+    shift(&answer["id"], 3_600_000);
+    let at = post(1, "later")["createdAt"].as_i64().unwrap();
+    assert!((at - now()).abs() < 5_000, "{}", at - now());
 }

@@ -6,6 +6,8 @@ import { useLive } from "../lib/useLive.js";
 import { Composer } from "./Composer.js";
 import type { OpenFile } from "./Attachments.js";
 import { MessageItem, continues } from "./MessageItem.js";
+import { TypingLine } from "./TypingLine.js";
+import type { Typer } from "../lib/typing.js";
 
 export interface ThreadPanelProps {
   ctx: ChatCtx;
@@ -18,12 +20,16 @@ export interface ThreadPanelProps {
   onOpenFile: OpenFile;
   /** A reply with files was sent: its upload can start. */
   onFilesSent: () => void;
+  /** Who types in this thread. */
+  typers: readonly Typer[];
+  onKey: (empty: boolean) => void;
+  onSent: (id: string | null) => void;
   onReact: (message: Message, emoji: string) => void;
   onEdit: (message: Message, body: string) => Promise<void>;
   onDelete: (message: Message) => void;
 }
 
-export function ThreadPanel({ ctx, api, readOnly, rootId, channelName, onClose, onOpenLink, onOpenFile, onFilesSent, onReact, onEdit, onDelete }: ThreadPanelProps) {
+export function ThreadPanel({ ctx, api, readOnly, rootId, channelName, onClose, onOpenLink, onOpenFile, onFilesSent, typers, onKey, onSent, onReact, onEdit, onDelete }: ThreadPanelProps) {
   const read = useMemo(() => () => api.listThread(rootId), [api, rootId]);
   const { data, error, loading, reload } = useLive(ctx, read);
   const list = useRef<HTMLDivElement>(null);
@@ -78,13 +84,16 @@ export function ThreadPanel({ ctx, api, readOnly, rootId, channelName, onClose, 
         placeholder="Reply"
         draftKey={`thread:${rootId}`}
         disabled={!data || data.root.deleted && count === 0}
-        onSend={async (body: string, files: StagedFile[]) => {
+        onKey={onKey}
+        onSent={onSent}
+        onSend={async (body: string, files: StagedFile[], id: string) => {
           if (!data) return;
-          await api.postMessage(data.root.channelId, body, files, rootId);
+          await api.postMessage(id, data.root.channelId, body, files, rootId);
           if (files.length) onFilesSent();
           await reload();
         }}
       />
+      <TypingLine typers={typers} />
     </aside>
   );
 }

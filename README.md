@@ -15,6 +15,12 @@ Files: a message carries the name, the size and a small preview of an image. The
 original is stored sealed, one object per file, and comes to another device only
 when Download is pressed. Transfers go on with no page open (`carryFiles`).
 
-Not in this version: direct messages, typing, notifications, partial sync.
+Who is typing travels beside the messages and is never stored (`page/lib/typing.ts`):
+only who and where, not a letter of the text.
+
+Checks: `cargo test` in `backend/`, and
+`node --test --experimental-strip-types page/lib/typing.test.ts`.
+
+Not in this version: direct messages, notifications, partial sync.
 
 Build on RightPlace Core Internal: `rprp app link --dir .`, then `rprp app build --dir .`.

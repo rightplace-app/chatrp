@@ -16,16 +16,18 @@ import { useSidebarHost, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { api as makeApi, errorText, readsOnly, type Attachment, type Channel, type ChatCtx, type Message } from "./lib/api.js";
 import { absolutePath, isImage } from "./lib/files.js";
 import { useTransfers } from "./lib/useTransfers.js";
+import { useTyping } from "./lib/useTyping.js";
 import { membersOf, PeopleContext, usePeople, useRowPictures } from "./lib/people.js";
 import { agoLabel, dayKey, dayLabel } from "./lib/format.js";
 import { useLive } from "./lib/useLive.js";
-import { buildChatSidebarModel, filterChat, personLabel, targetOf } from "./lib/chat-host-sidebar.js";
+import { buildChatSidebarModel, filterChat, personLabel, targetOf, typingFlag } from "./lib/chat-host-sidebar.js";
 import { openWebLink } from "./lib/openLink.js";
 import { FileActionsContext, ImageModal } from "./components/Attachments.js";
 import { ChannelModal } from "./components/ChannelModal.js";
 import { Composer } from "./components/Composer.js";
 import { MessageItem, continues } from "./components/MessageItem.js";
 import { ThreadPanel } from "./components/ThreadPanel.js";
+import { TypingDots, TypingLine } from "./components/TypingLine.js";
 
 const STATE_KEY = "chat:open";
 
@@ -112,6 +114,18 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
     return [...older.items.filter((m) => !seen.has(m.id)), ...page];
   }, [latest.data, older, activeId]);
   const hasMore = older && older.channelId === activeId ? older.hasMore : (latest.data?.hasMore ?? false);
+
+  // Who types, here and in the other channels.
+  const arrived = useMemo(() => new Set(messages.map((m) => m.id)), [messages]);
+  const { typers, onKey, onSent, onStop } = useTyping(ctx, { people: here, channels, arrived, readOnly });
+  const typedIn = typers.map((t) => t.channelId).sort().join("\n");
+  const typingIn = useMemo(() => new Set(typedIn ? typedIn.split("\n") : []), [typedIn]);
+  const typingFor = (threadIn: string | null) => ({
+    onKey: (empty: boolean) => (empty || !activeId ? onStop() : onKey(activeId, threadIn)),
+    onSent: (id: string | null) => (id ? onSent(id) : onStop()),
+  });
+  // Another conversation is open: what was typed in the last one has ended.
+  useEffect(() => onStop, [activeId, threadId, personId, onStop]);
 
   const loadOlder = async () => {
     const first = messages[0];
@@ -278,10 +292,11 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
 
   // The channels and people live in RightPlace's own left sidebar. The in-page
   // rail below is only the fallback where that is not available.
+  const typingAs = typingFlag((ctx as unknown as AppletCtx).sdk?.workspaces?.capabilities?.sidebarFeatures);
   const sidebarModel = useMemo(
     () =>
-      boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, people, activeChannelId: personId ? null : activeId, activePersonId: personId, query, pictures: rowPictures, readOnly }) : null,
-    [boot.data, channels, people, activeId, personId, query, rowPictures, readOnly],
+      boot.data ? buildChatSidebarModel({ title: boot.data.name, channels, people, activeChannelId: personId ? null : activeId, activePersonId: personId, query, pictures: rowPictures, typing: typingIn, typingAs, readOnly }) : null,
+    [boot.data, channels, people, activeId, personId, query, rowPictures, typingIn, typingAs, readOnly],
   );
   const openRow = (rowId: string) => {
     const target = targetOf(rowId);
@@ -354,6 +369,7 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
                 <Hash size={14} />
                 <span className="comp-chat__rail-name">{c.name}</span>
                 {c.unread > 0 && c.id !== activeId && <span>{c.unread > 99 ? "99+" : c.unread}</span>}
+                {typingIn.has(c.id) && <TypingDots />}
               </SidebarMenuItem>
             ))}
             <div className="comp-chat__rail-heading">
@@ -497,13 +513,15 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
               takesDrops={!threadId}
               placeholder={`Message #${current.name}`}
               draftKey={`channel:${current.id}`}
-              onSend={async (body, files) => {
+              {...typingFor(null)}
+              onSend={async (body, files, id) => {
                 atBottom.current = true;
-                await api.postMessage(current.id, body, files);
+                await api.postMessage(id, current.id, body, files);
                 if (files.length) kick();
                 await latest.reload();
               }}
             />
+            <TypingLine typers={typers.filter((t) => t.channelId === current.id && t.threadId === null)} />
           </>
         ) : (
           <div className="comp-chat__empty">{boot.data ? "Choose a channel." : ""}</div>
@@ -519,6 +537,8 @@ export default function ChatPage({ ctx }: { ctx: ChatCtx }) {
           channelName={current.name}
           onClose={() => setThreadId(null)}
           onFilesSent={kick}
+          typers={typers.filter((t) => t.threadId === threadId)}
+          {...typingFor(threadId)}
           onOpenLink={onOpenLink}
           onOpenFile={onOpenFile}
           onReact={onReact}

@@ -47,7 +47,8 @@
     "media:read",
     "attachments:read",
     "attachments:write",
-    "cron:register"
+    "cron:register",
+    "relay:ephemeral"
   ],
   "categories": [
     {
