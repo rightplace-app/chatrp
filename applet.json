@@ -24,7 +24,7 @@
   "category": "Operations",
   "description": "Channels, threads and reactions for a project. Each Chat has its own channels.",
   "agent_instruction": "Chat holds a project's conversations in channels. Call @rightplace/chat.listChannels to find a channel id, @rightplace/chat.listMessages to read a channel (oldest first; pass before to go further back), @rightplace/chat.listThread to read the replies under a message, and @rightplace/chat.search to find messages by text or by writer. Post with @rightplace/chat.postMessage (parentId makes it a reply in a thread). To send a file, save it with @rightplace/chat.uploadFile and pass the returned file in attachments. Give your own name in author. You can edit or delete only messages you wrote. Every call takes the Chat's resourceId.",
-  "maturity": "alpha",
+  "maturity": "beta",
   "systemApplet": false,
   "projectSharing": {},
   "resourceTypes": [
