@@ -77,8 +77,14 @@ fn code_of(error: &OpError) -> String {
         })
 }
 
+/// A reference of an earlier database is an error in every answer: Core refuses it,
+/// and when asked for the state it answers a failed one with that code.
 fn attach(ctx: &Ctx, op: &str, params: Value) -> Result<Value, String> {
-    ctx.op(&format!("attachments.{op}"), params).map_err(|error| code_of(&error))
+    let answer = ctx.op(&format!("attachments.{op}"), params).map_err(|error| code_of(&error))?;
+    if answer["state"] == "failed" && answer["code"] == OTHER_DATABASE {
+        return Err(OTHER_DATABASE.to_owned());
+    }
+    Ok(answer)
 }
 
 /// The file id a reference names.

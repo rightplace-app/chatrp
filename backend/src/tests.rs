@@ -109,6 +109,10 @@ fn attachments(world: &mut World, op: &str, p: &Value) -> Result<Value, String> 
     }
     let reference: Value = serde_json::from_str(p["reference"].as_str().unwrap()).unwrap();
     if reference["db"] != json!(world.database) {
+        // Core says it as a state when asked for the state, and refuses everything else.
+        if op == "attachments.status" {
+            return Ok(json!({ "state": "failed", "code": "attachments_other_database", "bytesDone": 0, "bytesTotal": 0 }));
+        }
         return Err("attachments_other_database".into());
     }
     let id = reference["file"].as_str().unwrap().to_owned();
