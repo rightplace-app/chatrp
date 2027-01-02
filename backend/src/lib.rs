@@ -59,6 +59,7 @@ rp_applet_guest::methods! {
     postMessage => post_message,
     editMessage => edit_message,
     deleteMessage => delete_message,
+    checkApproval => check_approval,
     toggleReaction => toggle_reaction,
     markRead => mark_read,
     search => search,
@@ -669,6 +670,31 @@ fn delete_message(ctx: &Ctx, params: Value) -> R {
         transfers::carry(ctx);
     }
     Ok(json!({ "ok": true, "messageId": id }))
+}
+
+/// What the person is asked before an agent's, or another Applet's, `deleteMessage` runs
+/// (`approval: "check"`). It only reads. A change of the text or the files after the question stops
+/// the call. Whether the caller wrote the message, the call itself checks.
+fn check_approval(ctx: &Ctx, params: Value) -> R {
+    let refuse = |reason: &str| Ok(json!({ "answer": "refuse", "reason": reason }));
+    if params["method"] != "@rightplace/chat.deleteMessage" {
+        return refuse("Chat asks for nothing else.");
+    }
+    let id = params["params"]["messageId"].as_str().unwrap_or_default();
+    let message = query(ctx, "SELECT id, author_name, body, edited_at FROM messages WHERE id = ? AND deleted_at IS NULL", json!([id]))?;
+    let Some(message) = message.first() else { return refuse("There is no such message.") };
+    let files = query(ctx, "SELECT id, name FROM attachments WHERE message_id = ? AND removed_at IS NULL ORDER BY id", json!([id]))?;
+    let text: Vec<char> = message["body"].as_str().unwrap_or_default().chars().collect();
+    // All of it is shown, in lines the window does not cut; the longest message fits.
+    let mut items: Vec<String> = text.chunks(280).map(|part| part.iter().collect::<String>()).filter(|part| !part.trim().is_empty()).collect();
+    items.extend(files.iter().map(|file| format!("File: {}", file["name"].as_str().unwrap_or_default())));
+    Ok(json!({
+        "answer": "ask", "action": "deleteMessage", "actionLabel": "Delete messages",
+        "title": format!("Delete a message by {}", message["author_name"].as_str().unwrap_or_default()),
+        "itemCount": items.len(), "items": items,
+        "warning": "The text, its reactions and its files are deleted for everyone in this chat and cannot be brought back. Replies stay.",
+        "state": json!([message, files]).to_string(),
+    }))
 }
 
 fn mark_read(ctx: &Ctx, params: Value) -> R {

@@ -504,11 +504,52 @@
       ]
     },
     {
+      "name": "@rightplace/chat.checkApproval",
+      "category": "messages",
+      "permission": "resourceDb:read",
+      "approval": "check",
+      "defaultEnabled": true,
+      "description": "What a call would delete, for RightPlace to ask the person about.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "caller": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "method",
+          "params",
+          "caller"
+        ],
+        "additionalProperties": true
+      },
+      "returnsSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ]
+    },
+    {
       "name": "@rightplace/chat.deleteMessage",
       "category": "messages",
       "permission": "resourceDb:write",
+      "approval": "ask",
       "defaultEnabled": false,
-      "description": "Delete a message you wrote. Replies under it stay.",
+      "description": "Delete a message you wrote. Replies under it stay. RightPlace asks the person each time an agent calls it.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",

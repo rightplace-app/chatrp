@@ -802,3 +802,22 @@ fn a_reaction_is_an_emoji_or_one_short_text_of_each_person() {
     assert_eq!(texts(react(0, json!({ "text": "🎉🎉🎉" })).unwrap()), [json!("🎉🎉🎉")]);
     assert_eq!(texts(react(0, json!({ "text": "🎉🎉🎉" })).unwrap()), Vec::<Value>::new());
 }
+
+#[test]
+fn a_message_is_shown_to_the_person_before_an_agent_deletes_it() {
+    let lab = Lab::new();
+    let channels = lab.on(0, "listChannels", json!({})).unwrap();
+    let channel = channels["channels"][0]["id"].clone();
+    let message = lab.on(0, "postMessage", json!({ "channelId": channel, "body": "Lunch at 12?" })).unwrap()["id"].clone();
+    let ask = |method: &str, id: &Value| {
+        let caller = Caller { kind: "system".into(), name: "approval".into(), account_id: Some("acc-1".into()), ..Default::default() };
+        lab.as_caller(0, caller, "checkApproval", json!({ "method": format!("{APPLET_ID}.{method}"), "params": { "messageId": id }, "caller": { "kind": "agent" } })).unwrap()
+    };
+    let asked = ask("deleteMessage", &message);
+    assert_eq!((asked["title"].as_str(), &asked["items"]), (Some("Delete a message by Ann"), &json!(["Lunch at 12?"])));
+    lab.on(0, "editMessage", json!({ "messageId": message, "body": "Dinner?" })).unwrap();
+    assert_ne!(ask("deleteMessage", &message)["state"], asked["state"]);
+    assert_eq!(ask("editMessage", &message)["answer"], "refuse");
+    lab.on(0, "deleteMessage", json!({ "messageId": message })).unwrap();
+    assert_eq!(ask("deleteMessage", &message)["answer"], "refuse");
+}
